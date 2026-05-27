@@ -19,7 +19,7 @@ if [ -z "$PCI_ADDR" ]; then
   exit 1
 fi
 
-DEVBIND_SCRIPT="./dpdk-devbind.py"
+DEVBIND_SCRIPT="python3 ./dpdk-devbind.py"
 
 ifconfig $IFACE down 
 modprobe uio_pci_generic
