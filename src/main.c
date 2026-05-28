@@ -7,14 +7,17 @@
 #include <arpa/inet.h>
 #include <stdio.h>
 
+#include "ps_arp.h"
+
 #define ENABLE_SEND 1
+#define ENABLE_ARP  1
 
 #define NUM_MBUFS (4096 - 1)
 #define BURST_SIZE 32
 
 int gDpdkPortId = 0;
 
-struct rte_mbuf* ps_send(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
+struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
 
 #if ENABLE_SEND
 static uint32_t gSrcIp;
@@ -100,7 +103,7 @@ static void ps_encode_udp_pkt(uint8_t* msg, unsigned char* data, uint16_t length
     udp_hdr->dgram_cksum = rte_ipv4_udptcp_cksum(ip_hdr, udp_hdr);
 }
 
-struct rte_mbuf* ps_send(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length){
+struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length){
     // MAC(14) + IP(20) + UDP(8)
     const unsigned total_len = length + 34;
 
@@ -119,6 +122,7 @@ struct rte_mbuf* ps_send(struct rte_mempool* mbuf_pool, unsigned char* data, uin
 
     return mbuf;
 }
+
 
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
@@ -144,12 +148,26 @@ int main(int argc, char* argv[]){
         unsigned i = 0;
         for (i = 0; i < num_recv; i++){
             struct rte_ether_hdr* eth_hdr = rte_pktmbuf_mtod(pkts[i], struct rte_ether_hdr*);
+#if ENABLE_ARP
+            if (eth_hdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
+                struct rte_arp_hdr* arp_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_arp_hdr*, sizeof(struct rte_ether_hdr));
+                if (arp_hdr->arp_data.arp_tip == gSrcIp){
+                    struct rte_mbuf* arp_buf = ps_send_arp(mbuf_pool, arp_hdr->arp_data.arp_tha.addr_bytes, arp_hdr->arp_data.arp_sha.addr_bytes, 
+                        arp_hdr->arp_data.arp_tip, arp_hdr->arp_data.arp_sip);
+                    rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
+                    rte_pktmbuf_free(arp_buf);
+                }
+                
+                continue;
+            }
+#endif
             if (eth_hdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)){
                 rte_pktmbuf_free(pkts[i]);
                 continue;
             }
 
             struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+            
             if (ipv4_hdr->next_proto_id == IPPROTO_UDP){
                 struct rte_udp_hdr* udp_hdr = 
                     (struct rte_udp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
@@ -177,7 +195,7 @@ int main(int argc, char* argv[]){
                 printf("payload: %s\n", (char*)(udp_hdr + 1));
 
 #if ENABLE_SEND
-                struct rte_mbuf* txbuf = ps_send(mbuf_pool, (unsigned char*)(udp_hdr + 1), length);
+                struct rte_mbuf* txbuf = ps_send_udp(mbuf_pool, (unsigned char*)(udp_hdr + 1), length);
                 rte_eth_tx_burst(gDpdkPortId, 0, &txbuf, 1);
                 // rte_pktmbuf_free(txbuf);
 #endif

@@ -1,6 +1,6 @@
-main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_config.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_eal.h \
+main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/stdint.h /usr/include/stdint.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
  /usr/include/features.h /usr/include/x86_64-linux-gnu/sys/cdefs.h \
@@ -33,9 +33,9 @@ main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \
  /usr/include/x86_64-linux-gnu/bits/types/locale_t.h \
  /usr/include/x86_64-linux-gnu/bits/types/__locale_t.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_config.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_compat.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_common.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_compat.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_common.h \
  /usr/include/stdlib.h /usr/include/x86_64-linux-gnu/bits/waitflags.h \
  /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
  /usr/include/x86_64-linux-gnu/bits/floatn.h \
@@ -68,10 +68,10 @@ main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
  /usr/include/x86_64-linux-gnu/bits/posix2_lim.h \
  /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
  /usr/include/x86_64-linux-gnu/bits/uio_lim.h \
- /home/dpdk-stable-19.08.2/lib/librte_eal/linux/eal/include/rte_os.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_per_lcore.h \
+ /home/dpdk-stable-19.08.2//lib/librte_eal/linux/eal/include/rte_os.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_per_lcore.h \
  /usr/include/pthread.h /usr/include/x86_64-linux-gnu/bits/setjmp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_bus.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_bus.h \
  /usr/include/stdio.h /usr/lib/gcc/x86_64-linux-gnu/9/include/stdarg.h \
  /usr/include/x86_64-linux-gnu/bits/types/__fpos_t.h \
  /usr/include/x86_64-linux-gnu/bits/types/__mbstate_t.h \
@@ -85,21 +85,21 @@ main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
  /usr/include/x86_64-linux-gnu/bits/stdio.h \
  /usr/include/x86_64-linux-gnu/bits/stdio2.h \
  /usr/include/x86_64-linux-gnu/sys/queue.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_log.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_dev.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_pci_dev_feature_defs.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ethdev.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_interrupts.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_eal_interrupts.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_devargs.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_errno.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ether.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_memcpy.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_log.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_dev.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pci_dev_feature_defs.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_interrupts.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal_interrupts.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_devargs.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_errno.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ether.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_memcpy.h \
  /usr/include/string.h /usr/include/strings.h \
  /usr/include/x86_64-linux-gnu/bits/strings_fortified.h \
  /usr/include/x86_64-linux-gnu/bits/string_fortified.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_vect.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_vect.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_vect.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_vect.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/x86intrin.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/ia32intrin.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/immintrin.h \
@@ -173,51 +173,51 @@ main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/tbmintrin.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/mwaitxintrin.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/clzerointrin.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_random.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_mbuf.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_mempool.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_random.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_mbuf.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_mempool.h \
  /usr/include/inttypes.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_spinlock.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_spinlock.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_lcore.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_launch.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_pause.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_pause.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_rtm.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_cpuflags.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_cpuflags.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_branch_prediction.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_common.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_pause.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_cycles.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_cycles.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_debug.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_log.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_atomic.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_atomic.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_atomic_64.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_branch_prediction.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_memory.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_fbarray.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_rwlock.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_rwlock.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_spinlock.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ring.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_memzone.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ring_generic.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_prefetch.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_prefetch.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_byteorder.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/generic/rte_byteorder.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_byteorder_64.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_mbuf_ptype.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_dev_info.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_eth_ctrl.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_flow.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_arp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ether.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_icmp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ip.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_spinlock.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_spinlock.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_lcore.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_launch.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pause.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_pause.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_rtm.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_cpuflags.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_cpuflags.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_branch_prediction.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_common.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pause.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_cycles.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_cycles.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_debug.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_log.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_atomic.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_atomic.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_atomic_64.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_branch_prediction.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_memory.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_fbarray.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_rwlock.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_rwlock.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_spinlock.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ring.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_memzone.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ring_generic.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_prefetch.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_prefetch.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_byteorder.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_byteorder.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_byteorder_64.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_mbuf_ptype.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_dev_info.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eth_ctrl.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_flow.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_arp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ether.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_icmp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ip.h \
  /usr/include/netinet/in.h /usr/include/x86_64-linux-gnu/sys/socket.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_iovec.h \
  /usr/include/x86_64-linux-gnu/bits/socket.h \
@@ -236,9 +236,9 @@ main.o: /home/d/dpdk/tcp/src/main.c /usr/include/stdc-predef.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_osockaddr.h \
  /usr/include/x86_64-linux-gnu/bits/socket2.h \
  /usr/include/x86_64-linux-gnu/bits/in.h /usr/include/netinet/ip.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_sctp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_tcp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_udp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_esp.h \
- /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/include/rte_ethdev_core.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_sctp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_tcp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_udp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /usr/include/arpa/inet.h
