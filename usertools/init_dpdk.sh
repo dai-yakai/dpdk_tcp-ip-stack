@@ -1,5 +1,9 @@
 #!/bin/bash
 
+export RTE_SDK=/home/dpdk-stable-19.08.2/
+export RTE_TARGET=x86_64-native-linux-gcc
+
+
 if [ -z "$1" ]; then
   echo "[error]: please give device name"
   exit 1

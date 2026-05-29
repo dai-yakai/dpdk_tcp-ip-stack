@@ -1,7 +1,7 @@
 #include "ps_arp.h"
 
 int ps_encode_arp_pkt(uint8_t* msg, uint8_t* src_mac, 
-    uint8_t* dst_mac, uint32_t* sip, uint32_t* dip){
+    uint8_t* dst_mac, uint32_t sip, uint32_t dip){
 
     // eth_hdr
     struct rte_ether_hdr* eth_hdr = (struct rte_ether_hdr*)msg;
@@ -19,12 +19,17 @@ int ps_encode_arp_pkt(uint8_t* msg, uint8_t* src_mac,
 
     rte_memcpy(arp_hdr->arp_data.arp_sha.addr_bytes, src_mac, RTE_ETHER_ADDR_LEN);
     rte_memcpy(arp_hdr->arp_data.arp_tha.addr_bytes, dst_mac, RTE_ETHER_ADDR_LEN);
-    rte_memcpy(arp_hdr->arp_data.arp_sip, sip, sizeof(uint32_t));
-    rte_memcpy(arp_hdr->arp_data.arp_tip, dip, sizeof(uint32_t));
+    arp_hdr->arp_data.arp_sip = sip;
+    arp_hdr->arp_data.arp_tip = dip;
+    // rte_memcpy(arp_hdr->arp_data.arp_sip, sip, sizeof(uint32_t));
+    // rte_memcpy(arp_hdr->arp_data.arp_tip, dip, sizeof(uint32_t));
+
+    // success
+    return 0;
 }
 
 struct rte_mbuf* ps_send_arp(struct rte_mempool* mbuf_pool, uint8_t* src_mac, 
-    uint8_t* dst_mac, uint32_t* sip, uint32_t* dip){
+    uint8_t* dst_mac, uint32_t sip, uint32_t dip){
     
     const unsigned total_length = sizeof(struct rte_ether_hdr) + sizeof(struct rte_arp_hdr);
     struct rte_mbuf* mbuf = rte_pktmbuf_alloc(mbuf_pool);

@@ -16,6 +16,7 @@
 #define BURST_SIZE 32
 
 int gDpdkPortId = 0;
+static const char* gDPDKListenIp_uint32 = "192.168.137.225";
 
 struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
 
@@ -64,6 +65,8 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
         rte_exit(EXIT_FAILURE, "Could not start port\n");
     }
 
+    // 
+    rte_eth_promiscuous_enable(gDpdkPortId);
 }
 
 
@@ -151,8 +154,18 @@ int main(int argc, char* argv[]){
 #if ENABLE_ARP
             if (eth_hdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
                 struct rte_arp_hdr* arp_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_arp_hdr*, sizeof(struct rte_ether_hdr));
-                if (arp_hdr->arp_data.arp_tip == gSrcIp){
-                    struct rte_mbuf* arp_buf = ps_send_arp(mbuf_pool, arp_hdr->arp_data.arp_tha.addr_bytes, arp_hdr->arp_data.arp_sha.addr_bytes, 
+                
+                struct in_addr addr;
+                addr.s_addr = arp_hdr->arp_data.arp_sip;
+                printf("arp src: %s\n", inet_ntoa(addr));
+
+                addr.s_addr = arp_hdr->arp_data.arp_tip;
+                printf("arp dst: %s\n", inet_ntoa(addr));
+
+                inet_pton(AF_INET, gDPDKListenIp_uint32, &addr);
+                
+                if (arp_hdr->arp_data.arp_tip == addr.s_addr){
+                    struct rte_mbuf* arp_buf = ps_send_arp(mbuf_pool, gSrcMac, arp_hdr->arp_data.arp_sha.addr_bytes, 
                         arp_hdr->arp_data.arp_tip, arp_hdr->arp_data.arp_sip);
                     rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
                     rte_pktmbuf_free(arp_buf);
