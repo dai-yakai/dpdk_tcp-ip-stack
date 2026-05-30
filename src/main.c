@@ -8,9 +8,12 @@
 #include <stdio.h>
 
 #include "ps_arp.h"
+#include "ps_icmp.h"
 
 #define ENABLE_SEND 1
 #define ENABLE_ARP  1
+#define ENABLE_ICMP 1
+
 
 #define NUM_MBUFS (4096 - 1)
 #define BURST_SIZE 32
@@ -215,7 +218,23 @@ int main(int argc, char* argv[]){
 
                 rte_pktmbuf_free(pkts[i]);
             }
-            
+#if ENABLE_ARP
+            if (ipv4_hdr->next_proto_id == IPPROTO_ICMP){
+                struct rte_icmp_hdr* icmp_hdr = (struct rte_icmp_hdr*)(ipv4_hdr + 1);
+                if (icmp_hdr->icmp_type == RTE_IP_ICMP_ECHO_REQUEST){
+                    struct in_addr addr;
+                    addr.s_addr = ipv4_hdr->dst_addr;
+                    printf("icmp src: %s: %d\n", inet_ntoa(addr), ntohs(ipv4_hdr->dst_addr));
+                    addr.s_addr = ipv4_hdr->src_addr;
+                    printf("icmp dst: %s: %d\n", inet_ntoa(addr), ntohs(ipv4_hdr->src_addr));
+
+                    struct rte_mbuf* mbuf = ps_send_icmp(mbuf_pool, gSrcMac, eth_hdr->s_addr.addr_bytes, 
+                        ipv4_hdr->dst_addr, ipv4_hdr->src_addr, icmp_hdr->icmp_ident, icmp_hdr->icmp_seq_nb);
+
+                    rte_eth_tx_burst(gDpdkPortId, 0, &mbuf, 1);    
+                }
+            }
+#endif   
         }
     }
 
