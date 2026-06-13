@@ -249,4 +249,5 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/d/dpdk/patronus-stack/src/ps_tool.h \
  /home/d/dpdk/patronus-stack/src/ps_timer.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
+ /home/d/dpdk/patronus-stack/src/ps_ringbuffer.h \
  /home/d/dpdk/patronus-stack/src/ps_udp.h

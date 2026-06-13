@@ -249,4 +249,5 @@ ps_timer.o: /home/d/dpdk/patronus-stack/src/ps_timer.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
- /home/d/dpdk/patronus-stack/src/ps_link.h
+ /home/d/dpdk/patronus-stack/src/ps_link.h \
+ /home/d/dpdk/patronus-stack/src/ps_ringbuffer.h

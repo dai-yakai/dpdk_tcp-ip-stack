@@ -4,6 +4,7 @@ void arp_request_timer_cb(__attribute__((unused)) struct rte_timer *tim,
 	  __attribute__((unused)) void *arg){
 
     struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
 
     int i = 0;
     struct in_addr addr;
@@ -24,7 +25,8 @@ void arp_request_timer_cb(__attribute__((unused)) struct rte_timer *tim,
                     addr.s_addr, dsip);
         }
 
-        rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
+        // rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
+        rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
     }
 
     return;

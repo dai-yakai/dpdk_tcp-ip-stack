@@ -5,7 +5,7 @@
 APP = ustack
 
 # all source are stored in SRCS-y
-SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c
+SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c src/ps_ringbuffer.c
 
 # Build using pkg-config variables if possible
 ifeq ($(shell pkg-config --exists libdpdk && echo 0),0)

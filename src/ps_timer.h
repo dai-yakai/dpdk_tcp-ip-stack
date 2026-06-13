@@ -5,6 +5,7 @@
 #include <rte_arp.h>
 
 #include "ps_arp.h"
+#include "ps_ringbuffer.h"
 
 extern const char* gDPDKListenIp_uint32;
 extern uint8_t gSrcMac[RTE_ETHER_ADDR_LEN];
