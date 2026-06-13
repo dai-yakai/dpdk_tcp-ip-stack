@@ -5,7 +5,7 @@
 APP = ustack
 
 # all source are stored in SRCS-y
-SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c
+SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c
 
 # Build using pkg-config variables if possible
 ifeq ($(shell pkg-config --exists libdpdk && echo 0),0)
@@ -21,6 +21,7 @@ PKGCONF=pkg-config --define-prefix
 
 PC_FILE := $(shell $(PKGCONF) --path libdpdk)
 CFLAGS += -O3 $(shell $(PKGCONF) --cflags libdpdk)
+CFLAGS += -g
 LDFLAGS_SHARED = $(shell $(PKGCONF) --libs libdpdk)
 LDFLAGS_STATIC = -Wl,-Bstatic $(shell $(PKGCONF) --static --libs libdpdk)
 
@@ -51,6 +52,7 @@ include $(RTE_SDK)/mk/rte.vars.mk
 
 CFLAGS += -O3
 CFLAGS += $(WERROR_FLAGS)
+CFLAGS += -g
 
 include $(RTE_SDK)/mk/rte.extapp.mk
 

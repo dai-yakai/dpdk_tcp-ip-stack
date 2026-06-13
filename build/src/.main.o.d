@@ -241,5 +241,12 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_udp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
- /usr/include/arpa/inet.h /home/d/dpdk/patronus-stack/src/ps_arp.h \
- /home/d/dpdk/patronus-stack/src/ps_icmp.h
+ /usr/include/arpa/inet.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
+ /home/d/dpdk/patronus-stack/src/ps_arp.h \
+ /home/d/dpdk/patronus-stack/src/ps_link.h \
+ /home/d/dpdk/patronus-stack/src/ps_icmp.h \
+ /home/d/dpdk/patronus-stack/src/ps_tool.h \
+ /home/d/dpdk/patronus-stack/src/ps_timer.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
+ /home/d/dpdk/patronus-stack/src/ps_udp.h

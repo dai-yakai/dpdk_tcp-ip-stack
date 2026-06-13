@@ -245,4 +245,6 @@ ps_arp.o: /home/d/dpdk/patronus-stack/src/ps_arp.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_tcp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_udp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
- /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
+ /home/d/dpdk/patronus-stack/src/ps_link.h
