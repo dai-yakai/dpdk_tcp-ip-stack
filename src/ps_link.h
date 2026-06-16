@@ -18,7 +18,7 @@
     if (item->prev != NULL) item->prev->next = item->next;      \
     if (item->next != NULL) item->next->prev = item->prev;      \
     if (item == list->head) list->head = item->next;            \
-    item->prev = item->next = NULL                              \
+    item->prev = item->next = NULL;                             \
 } while(0);                                                     \
 
 #endif
