@@ -5,14 +5,14 @@
 
 t_ps_local_host_link* lhost = NULL;
 
-int ps_get_fd_from_bitmap(void){
+static int ps_get_fd_from_bitmap(void){
     // TODO
     int fd = DEFAULT_FD;
 
     return fd;
 }
 
-t_ps_local_host* ps_get_hostinfo_from_fd(int sockfd){
+static t_ps_local_host* ps_get_hostinfo_from_fd(int sockfd){
     t_ps_local_host* host;
     for (host = lhost->head; host != NULL; host = host->next){
         if (sockfd == host->fd){

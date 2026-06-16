@@ -3,7 +3,6 @@
 #include <rte_mbuf.h>
 #include <rte_ip.h>
 #include <rte_udp.h>
-#include <rte_ethdev.h>
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <rte_malloc.h>
@@ -19,6 +18,7 @@
 #define ENABLE_ARP      1
 #define ENABLE_ICMP     1
 #define ENABLE_TIMER    1
+#define ENABLE_UDP_APP  1
 
 #define NUM_MBUFS (4096 - 1)
 #define BURST_SIZE 32
@@ -211,6 +211,44 @@ static int ps_packet_process(void* arg){
     return 0;
 }
 
+#if ENABLE_UDP_APP
+
+#define BUFER_SIZE 4096
+int ps_udp_entry(void* arg){
+    int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sockfd == -1){
+        return -1;
+    }
+
+    struct sockaddr_in local_addr, client_addr;
+    socklen_t client_addr_len;
+    memset(&local_addr, 0, sizeof(struct sockaddr_in));
+
+    local_addr.sin_port = htons(8888);
+    local_addr.sin_family = AF_INET;
+    local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+
+    if (bind(sockfd, (struct sockaddr*)&local_addr, sizeof(local_addr)) == -1){
+        return -1;
+    }
+
+    char buf[BUFER_SIZE];
+    while(1){
+        int n = recvfrom(sockfd, buf, BUFER_SIZE, 0, 
+                            (struct sockaddr_in*)&client_addr, &client_addr_len);
+        if (n < 0){
+            continue;
+        }else{
+            printf("recv: %s\n", buf);
+            sendto(sockfd, buf, strlen(buf), 0, 
+                        (struct sockaddr*)&client_addr, client_addr_len);
+        }  
+    }
+
+    return 0;
+}
+#endif
+
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
@@ -248,8 +286,13 @@ int main(int argc, char* argv[]){
         ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
     }
 
-    // mult 
-    rte_eal_remote_launch(ps_packet_process, mbuf_pool, rte_get_next_lcore(lcore_id, 1, 0));
+    // mult thread
+    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    rte_eal_remote_launch(ps_packet_process, mbuf_pool, lcore_id);
+    
+    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    rte_eal_remote_launch(ps_udp_entry, mbuf_pool, lcore_id);
+    
     // main loop
     while(1){
         // rx
