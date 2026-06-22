@@ -4,14 +4,15 @@
 // Doubly Linked List
 
 // head insert
-#define LL_ADD(list, item) do {                 \
-    if (item == NULL)   break;                  \
-    if (list->head == NULL) list->head = item;  \
-    item->prev = NULL;                          \
-    list->head->prev = item;                    \
-    item->next = list->head;                    \
-    list->head = item;                          \
-} while(0);                                     \
+#define LL_ADD(list, item) do {                  \
+    if ((item) == NULL) break;                   \
+    (item)->prev = NULL;                         \
+    (item)->next = (list)->head;                 \
+    if ((list)->head != NULL) {                  \
+        (list)->head->prev = (item);             \
+    }                                            \
+    (list)->head = (item);                       \
+} while (0)
 
 #define LL_DELETE(list, item) do {                              \
     if (item == NULL)   break;                                  \

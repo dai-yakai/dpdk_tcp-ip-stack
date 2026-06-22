@@ -6,12 +6,13 @@
 #include <rte_ring.h>
 
 #include "ps_link.h"
+#include "ps_udp.h"
 
 #define BUFFER_SIZE 4096
 
 typedef struct s_ps_local_host{
     int fd;
-    int protocal;
+    uint8_t protocal;
 
     uint32_t local_ip;
     uint8_t local_mac[RTE_ETHER_ADDR_LEN];
@@ -22,6 +23,9 @@ typedef struct s_ps_local_host{
 
     struct rte_ring* recv_buffer;
     struct rte_ring* send_buffer;
+
+    pthread_cond_t cond;
+    pthread_mutex_t mutex;
 
 } t_ps_local_host;
 
@@ -34,6 +38,9 @@ typedef struct s_ps_local_host_link{
 extern uint8_t gSrcMac[RTE_ETHER_ADDR_LEN];
 
 t_ps_local_host* ps_get_hostinfo_from_fd(int sockfd);
+t_ps_local_host* ps_get_hostinfo_from_ip_port(uint32_t ip, uint16_t port, uint8_t protocal);
+void ps_print_host_info(t_ps_local_host* host);
+
 int ps_socket(int domain, int type, int protocal);
 int ps_bind(int sockfd, const struct sockaddr* addr, socklen_t addrlen);
 ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags, 

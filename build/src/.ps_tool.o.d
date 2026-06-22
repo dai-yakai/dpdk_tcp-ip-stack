@@ -1,7 +1,7 @@
 ps_tool.o: /home/d/dpdk/patronus-stack/src/ps_tool.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/src/ps_tool.h \
+ /home/d/dpdk/patronus-stack/include/ps_tool.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/stdint.h /usr/include/stdint.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \

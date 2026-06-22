@@ -13,6 +13,7 @@
 #include <rte_malloc.h>
 
 #include "ps_link.h"
+#include "ps_malloc.h"
 
 #define ARP_ENTRY_STATUS_DYMANIC 1
 #define ARP_ENTRY_STATUS_STATIC  2

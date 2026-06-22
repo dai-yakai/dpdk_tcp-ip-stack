@@ -13,6 +13,7 @@
 #include "ps_timer.h"
 #include "ps_udp.h"
 #include "ps_ringbuffer.h"
+#include "ps_hook.h"
 
 #define ENABLE_SEND     1
 #define ENABLE_ARP      1
@@ -20,14 +21,17 @@
 #define ENABLE_TIMER    1
 #define ENABLE_UDP_APP  1
 
-#define NUM_MBUFS (4096 - 1)
-#define BURST_SIZE 32
+#define NUM_MBUFS (16384 - 1)
+#define BURST_SIZE 2
 #define RING_SIZE 1024
 
 int gDpdkPortId = 0;
 const char* gDPDKListenIp_uint32 = "192.168.137.225";
+extern t_ps_local_host_link* lhost;
 
-struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
+// function prototype
+// struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
+int ps_udp_entry(void* arg);
 
 #if ENABLE_SEND
 uint32_t gSrcIp;
@@ -75,7 +79,6 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
         rte_exit(EXIT_FAILURE, "Could not start port\n");
     }
 
-    // 
     rte_eth_promiscuous_enable(gDpdkPortId);
 }
 
@@ -86,7 +89,6 @@ static int ps_packet_process(void* arg){
     while(1){
         struct rte_mbuf* pkts[BURST_SIZE];
         unsigned num_recv = rte_ring_mc_dequeue_burst(ring->in_ring, (void**)pkts, BURST_SIZE, NULL);
-#if 1
         unsigned i = 0;
         for (i = 0; i < num_recv; i++){
             struct rte_ether_hdr* eth_hdr = rte_pktmbuf_mtod(pkts[i], struct rte_ether_hdr*);
@@ -109,8 +111,6 @@ static int ps_packet_process(void* arg){
                     if (opcode == RTE_ARP_OP_REQUEST){
                         struct rte_mbuf* arp_buf = ps_send_arp(mbuf_pool, RTE_ARP_OP_REPLY, gSrcMac, arp_hdr->arp_data.arp_sha.addr_bytes, 
                             arp_hdr->arp_data.arp_tip, arp_hdr->arp_data.arp_sip);
-                        // rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
-                        // rte_pktmbuf_free(arp_buf);
                         rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
                     } else if (opcode == RTE_ARP_OP_REPLY){
                         printf("arp reply: \n");
@@ -144,46 +144,14 @@ static int ps_packet_process(void* arg){
             }
 #endif
             if (eth_hdr->ether_type != rte_cpu_to_be_16(RTE_ETHER_TYPE_IPV4)){
-                rte_pktmbuf_free(pkts[i]);
+                PS_PKTMBUF_FREE(pkts[i]);
                 continue;
             }
 
             struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
             
             if (ipv4_hdr->next_proto_id == IPPROTO_UDP){
-                struct rte_udp_hdr* udp_hdr = 
-                    (struct rte_udp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
-            
-                if (udp_hdr->src_port != ntohs(8888)){
-                    rte_pktmbuf_free(pkts[i]);
-                    continue;
-                }
-#if ENABLE_SEND
-                rte_memcpy(gDstMac, eth_hdr->s_addr.addr_bytes, RTE_ETHER_ADDR_LEN);
-                rte_memcpy(&gSrcIp, &ipv4_hdr->dst_addr, sizeof(uint32_t)); 
-                rte_memcpy(&gDstIp, &ipv4_hdr->src_addr, sizeof(uint32_t)); 
-                rte_memcpy(&gSrcPort, &udp_hdr->dst_port, sizeof(uint16_t));
-                rte_memcpy(&gDstPort, &udp_hdr->src_port, sizeof(uint16_t));
-#endif
-                // length = udp_hdr_len + udp_payload_len
-                uint16_t length = ntohs(udp_hdr->dgram_len);
-                *((char*)udp_hdr + length) = '\0';
-
-                struct in_addr addr;
-                addr.s_addr = ipv4_hdr->src_addr;
-                printf("src: %s: %d\n", inet_ntoa(addr), ntohs(udp_hdr->src_port));
-                addr.s_addr = ipv4_hdr->dst_addr;
-                printf("dst: %s: %d\n", inet_ntoa(addr), ntohs(udp_hdr->dst_port));
-                printf("payload: %s\n", (char*)(udp_hdr + 1));
-
-#if ENABLE_SEND
-                struct rte_mbuf* txbuf = ps_send_udp(mbuf_pool, (unsigned char*)(udp_hdr + 1), length);
-                // rte_eth_tx_burst(gDpdkPortId, 0, &txbuf, 1);
-                // rte_pktmbuf_free(txbuf);
-                rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&txbuf, 1, NULL);
-#endif
-
-                rte_pktmbuf_free(pkts[i]);
+                ps_udp_process(pkts[i]);
             }
             // ICMP
 #if ENABLE_ICMP
@@ -204,9 +172,9 @@ static int ps_packet_process(void* arg){
                 }
             }
 #endif 
-  
         }
-#endif
+
+        ps_udp_out(mbuf_pool);
     }
     return 0;
 }
@@ -215,6 +183,8 @@ static int ps_packet_process(void* arg){
 
 #define BUFER_SIZE 4096
 int ps_udp_entry(void* arg){
+    (void)arg;
+
     int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
     if (sockfd == -1){
         return -1;
@@ -226,7 +196,9 @@ int ps_udp_entry(void* arg){
 
     local_addr.sin_port = htons(8888);
     local_addr.sin_family = AF_INET;
-    local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    
+    inet_pton(AF_INET, gDPDKListenIp_uint32, &local_addr.sin_addr);
+    // local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
 
     if (bind(sockfd, (struct sockaddr*)&local_addr, sizeof(local_addr)) == -1){
         return -1;
@@ -235,12 +207,13 @@ int ps_udp_entry(void* arg){
     char buf[BUFER_SIZE];
     while(1){
         int n = recvfrom(sockfd, buf, BUFER_SIZE, 0, 
-                            (struct sockaddr_in*)&client_addr, &client_addr_len);
+                            (struct sockaddr*)&client_addr, &client_addr_len);
         if (n < 0){
+            printf("recvfrom n: %d\n", n);
             continue;
         }else{
             printf("recv: %s\n", buf);
-            sendto(sockfd, buf, strlen(buf), 0, 
+            sendto(sockfd, buf, n, 0, 
                         (struct sockaddr*)&client_addr, client_addr_len);
         }  
     }
@@ -248,6 +221,8 @@ int ps_udp_entry(void* arg){
     return 0;
 }
 #endif
+
+
 
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
@@ -280,11 +255,15 @@ int main(int argc, char* argv[]){
         rte_exit(EXIT_FAILURE, "get ring failed\n");
     }
     if (ring->in_ring == NULL){
-        ring->in_ring = rte_ring_create("in ring", RING_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        ring->in_ring = rte_ring_create("in ring", RING_SIZE, rte_socket_id(),
+                                RING_F_SP_ENQ);
     }
     if (ring->out_ring == NULL){
-        ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(),
+                                 RING_F_SC_DEQ);
     }
+    // init lhost
+    lhost = rte_malloc("lhost", sizeof(t_ps_local_host_link), 0);
 
     // mult thread
     lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
@@ -292,12 +271,13 @@ int main(int argc, char* argv[]){
     
     lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
     rte_eal_remote_launch(ps_udp_entry, mbuf_pool, lcore_id);
-    
+
     // main loop
     while(1){
         // rx
         struct rte_mbuf* rx_pkts[BURST_SIZE];
         unsigned num_recv = rte_eth_rx_burst(gDpdkPortId, 0, rx_pkts, BURST_SIZE);
+        
         if (num_recv > BURST_SIZE){
             rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
         }else if (num_recv > 0){
@@ -312,7 +292,7 @@ int main(int argc, char* argv[]){
 
             unsigned i = 0;
             for (i = 0; i < num_tx; i++){
-                rte_pktmbuf_free(tx_pkts[i]);
+                PS_PKTMBUF_FREE(tx_pkts[i]);
             }
         }
 

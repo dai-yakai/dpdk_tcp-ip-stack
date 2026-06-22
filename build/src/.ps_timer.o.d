@@ -1,7 +1,7 @@
 ps_timer.o: /home/d/dpdk/patronus-stack/src/ps_timer.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/src/ps_timer.h \
+ /home/d/dpdk/patronus-stack/include/ps_timer.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
  /usr/include/stdio.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
@@ -212,7 +212,7 @@ ps_timer.o: /home/d/dpdk/patronus-stack/src/ps_timer.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_byteorder.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_byteorder_64.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_mbuf_ptype.h \
- /home/d/dpdk/patronus-stack/src/ps_arp.h /usr/include/arpa/inet.h \
+ /home/d/dpdk/patronus-stack/include/ps_arp.h /usr/include/arpa/inet.h \
  /usr/include/netinet/in.h /usr/include/x86_64-linux-gnu/sys/socket.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_iovec.h \
  /usr/include/x86_64-linux-gnu/bits/socket.h \
@@ -249,5 +249,7 @@ ps_timer.o: /home/d/dpdk/patronus-stack/src/ps_timer.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
- /home/d/dpdk/patronus-stack/src/ps_link.h \
- /home/d/dpdk/patronus-stack/src/ps_ringbuffer.h
+ /home/d/dpdk/patronus-stack/include/ps_link.h \
+ /home/d/dpdk/patronus-stack/include/ps_malloc.h \
+ /home/d/dpdk/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h

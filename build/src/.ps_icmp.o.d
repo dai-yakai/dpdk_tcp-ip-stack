@@ -1,7 +1,7 @@
 ps_icmp.o: /home/d/dpdk/patronus-stack/src/ps_icmp.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/src/ps_icmp.h \
+ /home/d/dpdk/patronus-stack/include/ps_icmp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/stdint.h /usr/include/stdint.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
@@ -242,4 +242,7 @@ ps_icmp.o: /home/d/dpdk/patronus-stack/src/ps_icmp.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_tcp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_udp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
- /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
+ /home/d/dpdk/patronus-stack/include/ps_malloc.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
+ /home/d/dpdk/patronus-stack/include/ps_config.h

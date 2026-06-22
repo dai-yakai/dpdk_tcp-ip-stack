@@ -243,11 +243,18 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /usr/include/arpa/inet.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
- /home/d/dpdk/patronus-stack/src/ps_arp.h \
- /home/d/dpdk/patronus-stack/src/ps_link.h \
- /home/d/dpdk/patronus-stack/src/ps_icmp.h \
- /home/d/dpdk/patronus-stack/src/ps_tool.h \
- /home/d/dpdk/patronus-stack/src/ps_timer.h \
+ /home/d/dpdk/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/patronus-stack/include/ps_link.h \
+ /home/d/dpdk/patronus-stack/include/ps_malloc.h \
+ /home/d/dpdk/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/patronus-stack/include/ps_icmp.h \
+ /home/d/dpdk/patronus-stack/include/ps_tool.h \
+ /home/d/dpdk/patronus-stack/include/ps_timer.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
- /home/d/dpdk/patronus-stack/src/ps_ringbuffer.h \
- /home/d/dpdk/patronus-stack/src/ps_udp.h
+ /home/d/dpdk/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/patronus-stack/include/ps_api.h \
+ /home/d/dpdk/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/patronus-stack/include/ps_hook.h

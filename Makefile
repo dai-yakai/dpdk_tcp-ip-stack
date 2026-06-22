@@ -5,7 +5,9 @@
 APP = ustack
 
 # all source are stored in SRCS-y
-SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c src/ps_ringbuffer.c
+SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c src/ps_ringbuffer.c \
+			src/ps_api.c src/ps_malloc.c
+INCLUDES := -I$(CURDIR)/include
 
 # Build using pkg-config variables if possible
 ifeq ($(shell pkg-config --exists libdpdk && echo 0),0)
@@ -48,11 +50,14 @@ endif
 # Default target, detect a build directory, by looking for a path with a .config
 RTE_TARGET ?= $(notdir $(abspath $(dir $(firstword $(wildcard $(RTE_SDK)/*/.config)))))
 
+
 include $(RTE_SDK)/mk/rte.vars.mk
 
 CFLAGS += -O3
 CFLAGS += $(WERROR_FLAGS)
 CFLAGS += -g
+CFLAGS += -I$(SRCDIR)/include
+CFLAGS += -I$(SRCDIR)/src
 
 include $(RTE_SDK)/mk/rte.extapp.mk
 
