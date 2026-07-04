@@ -6,7 +6,7 @@ static uint32_t tcp_ring_id = 0;
 void ps_encode_tcp_pkt(uint8_t* msg, 
     uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
     t_ps_tcp_fragment* fragment){
-        
+
     // eth_hdr
     struct rte_ether_hdr* eth_hdr = (struct rte_ether_hdr*)msg;
     rte_memcpy(eth_hdr->d_addr.addr_bytes, dmac, RTE_ETHER_ADDR_LEN);
@@ -210,6 +210,15 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
             pthread_mutex_lock(&listen_block->mutex);
             pthread_cond_signal(&listen_block->cond);
             pthread_mutex_unlock(&listen_block->mutex);
+
+            t_ps_tcp_table* table = ps_get_tcp_table_instance();
+            struct eventpoll* ep = table->epoll_set->head;
+            for (; ep != NULL; ep = ep->next){
+                // TODO?
+                printf("syn rcvd block fd: %d\n", block->fd);
+                epoll_event_cb(ep, listen_block->fd, EPOLLIN);
+            }
+            
         }
     }
 
@@ -310,6 +319,19 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
         block->recv_ack_num = recv_seq + data_len;
         block->send_seq_num = ntohl(tcp_hdr->recv_ack);
         ps_tcp_send_ack_pkt(block, tcp_hdr, total_len);
+
+        if (block->fd > 0){
+            t_ps_tcp_table* table = ps_get_tcp_table_instance();
+            struct eventpoll* ep = table->epoll_set->head;
+            for (; ep != NULL; ep = ep->next){
+                // TODO?
+                printf("established psh block fd: %d\n", block->fd);
+                epoll_event_cb(ep, block->fd, EPOLLIN);
+            }
+        }else{
+            block->pending_events |= EPOLLIN;
+        }
+        
          
 #if 0
         // echo pkt
@@ -346,6 +368,14 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
     if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
         // send pkt to application layer
         ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+
+        t_ps_tcp_table* table = ps_get_tcp_table_instance();
+        struct eventpoll* ep = table->epoll_set->head;
+        for (; ep != NULL; ep = ep->next){
+            // TODO?
+            printf("established fin block fd: %d\n", block->fd);
+            epoll_event_cb(ep, block->fd, EPOLLIN);
+        }
 
         // send ack pkt
         uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);

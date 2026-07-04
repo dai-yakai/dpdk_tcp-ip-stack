@@ -59,5 +59,7 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags);
 ssize_t ps_recv(int fd, void* buf, int len, int flags);
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len);
 int ps_listen(int fd, int backlog);
+int ps_get_fd_from_bitmap(void);
+int ps_set_fd_in_bitmap(int fd);
 
 #endif

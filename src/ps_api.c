@@ -18,7 +18,7 @@ void ps_print_host_info(t_ps_local_host* host){
     printf("host proto: %d\n", host->protocal);
 }
 
-static int ps_get_fd_from_bitmap(void){
+int ps_get_fd_from_bitmap(void){
     int fd = DEFAULT_FD;
     for (; fd < MAX_FD; fd++){
         if ((ps_fd_table[fd/8] & (0x1 << (1 % 8))) == 0){
@@ -29,7 +29,7 @@ static int ps_get_fd_from_bitmap(void){
     return -1;
 }
 
-static int ps_set_fd_in_bitmap(int fd){
+int ps_set_fd_in_bitmap(int fd){
     if (fd >= MAX_FD)   return -1;
     ps_fd_table[fd/8] &= ~(0x1 << (1 % 8));
 
@@ -442,7 +442,7 @@ int ps_close(int sockfd){
             fin_fragment->sent_seq = block->send_seq_num;
             fin_fragment->recv_ack = block->recv_ack_num;
 
-            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG;
+            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
             fin_fragment->rx_win = PS_TCP_INIT_WINDOW;
 
             fin_fragment->data_off = 0x50;

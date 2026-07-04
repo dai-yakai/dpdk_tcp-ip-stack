@@ -32,7 +32,7 @@ extern t_ps_local_host_link* lhost;
 
 // function prototype
 // struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data, uint16_t length);
-int ps_udp_entry(void* arg);
+
 
 #if ENABLE_SEND
 uint32_t gSrcIp;
@@ -124,19 +124,6 @@ static int ps_packet_process(void* arg){
                                 entry->status = ARP_ENTRY_STATUS_DYMANIC;
                             }
                         }
-                        
-
-                        // if (hwaddr == NULL){
-                        //     t_ps_arp_entry* entry = rte_malloc("arp entry", sizeof(struct ps_arp_entry), 0);
-                        //     if (entry){
-                        //         memset(entry, 0, sizeof(struct ps_arp_entry));
-                        //         entry->ip = arp_hdr->arp_data.arp_sip;
-                                
-
-                        //         LL_ADD(table, entry);
-                        //         table->count++;
-                        //     }
-                        // }
 
                         int i = 0;
                         entry = table->head;
@@ -193,49 +180,11 @@ static int ps_packet_process(void* arg){
 
 #if ENABLE_UDP_APP
 
-#define BUFER_SIZE 4096
-int ps_udp_entry(void* arg){
-    (void)arg;
 
-    int sockfd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sockfd == -1){
-        return -1;
-    }
-
-    struct sockaddr_in local_addr, client_addr;
-    socklen_t client_addr_len;
-    memset(&local_addr, 0, sizeof(struct sockaddr_in));
-
-    local_addr.sin_port = htons(8888);
-    local_addr.sin_family = AF_INET;
-    
-    inet_pton(AF_INET, gDPDKListenIp_uint32, &local_addr.sin_addr);
-    // local_addr.sin_addr.s_addr = htonl(INADDR_ANY);
-
-    if (bind(sockfd, (struct sockaddr*)&local_addr, sizeof(local_addr)) == -1){
-        return -1;
-    }
-
-    char buf[BUFER_SIZE];
-    while(1){
-        int n = recvfrom(sockfd, buf, BUFER_SIZE, 0, 
-                            (struct sockaddr*)&client_addr, &client_addr_len);
-        if (n < 0){
-            printf("recvfrom n: %d\n", n);
-            continue;
-        }else{
-            printf("recv: %s\n", buf);
-            sendto(sockfd, buf, n, 0, 
-                        (struct sockaddr*)&client_addr, client_addr_len);
-        }  
-    }
-
-    return 0;
-}
 #endif
 
 
-extern int ps_tcp_entry(void* arg);
+extern int ps_app(void* arg);
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
@@ -282,10 +231,10 @@ int main(int argc, char* argv[]){
     rte_eal_remote_launch(ps_packet_process, mbuf_pool, lcore_id);
     
     lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
-    rte_eal_remote_launch(ps_udp_entry, mbuf_pool, lcore_id);
+    rte_eal_remote_launch(ps_app, mbuf_pool, lcore_id);
 
-    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
-    rte_eal_remote_launch(ps_tcp_entry, mbuf_pool, lcore_id);
+    // lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    // rte_eal_remote_launch(ps_tcp_entry, mbuf_pool, lcore_id);
 
 
     // main loop

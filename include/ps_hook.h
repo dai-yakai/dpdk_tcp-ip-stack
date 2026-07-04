@@ -11,4 +11,8 @@
 #define accept      ps_accept
 #define listen      ps_listen
 
+#define epoll_create ps_epoll_create
+#define epoll_wait   ps_epoll_wait
+#define epoll_ctl    ps_epoll_ctl
+
 #endif

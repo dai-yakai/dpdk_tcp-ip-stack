@@ -17,6 +17,7 @@
 #include "ps_ringbuffer.h"
 #include "ps_malloc.h"
 #include "ps_arp.h"
+#include "ps_epoll.h"
 
 #define PS_TCP_OPTION       10
 #define PS_TCP_RING_SIZE    1024
@@ -66,12 +67,20 @@ typedef struct s_ps_tcp_ctl_block{
 
     pthread_mutex_t mutex;
     pthread_cond_t cond;
+
+    uint32_t pending_events;
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{
     t_ps_tcp_ctl_block* head;
     t_ps_tcp_ctl_block* tail;
 } t_ps_tcp_ctl_block_link;
+
+
+typedef struct s_ps_tcp_epoll_set{
+    struct eventpoll* head;
+    struct eventpoll* tail;
+} t_ps_tcp_epoll_set;
 
 typedef struct s_ps_tcp_fragment{
     uint16_t src_port;  /**< TCP source port. */
@@ -95,6 +104,8 @@ typedef struct s_ps_tcp_fragment{
 typedef struct s_ps_tcp_table{
     uint16_t count;
     t_ps_tcp_ctl_block_link* tcp_block_link;
+
+    t_ps_tcp_epoll_set* epoll_set;
 } t_ps_tcp_table;
 
 extern uint8_t gSrcMac[RTE_ETHER_ADDR_LEN];
@@ -111,6 +122,10 @@ ps_get_tcp_table_instance(void){
 
         tcp_table_inst->tcp_block_link->head = NULL;
         tcp_table_inst->tcp_block_link->head = NULL;
+
+        tcp_table_inst->epoll_set = rte_malloc("epoll set", sizeof(t_ps_tcp_epoll_set), 0);
+        tcp_table_inst->epoll_set->head = NULL;
+        tcp_table_inst->epoll_set->tail = NULL;
     }
 
     return tcp_table_inst;

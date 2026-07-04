@@ -6,7 +6,8 @@ APP = ustack
 
 # all source are stored in SRCS-y
 SRCS-y := src/main.c src/ps_arp.c src/ps_icmp.c src/ps_timer.c src/ps_udp.c src/ps_tool.c src/ps_ringbuffer.c \
-			src/ps_api.c src/ps_malloc.c src/ps_tcp.c app/ps_server.c
+			src/ps_api.c src/ps_malloc.c src/ps_tcp.c app/ps_server.c\
+			src/ps_epoll.c
 INCLUDES := -I$(CURDIR)/include
 
 # Build using pkg-config variables if possible
@@ -58,6 +59,7 @@ CFLAGS += $(WERROR_FLAGS)
 CFLAGS += -g
 CFLAGS += -I$(SRCDIR)/include
 CFLAGS += -I$(SRCDIR)/src
+CFLAGS += -Wno-unused-function
 
 include $(RTE_SDK)/mk/rte.extapp.mk
 
