@@ -129,6 +129,17 @@ struct rte_mbuf* ps_send_arp_broadcase(struct rte_mempool* mbuf_pool, int opcode
 
     uint8_t* pkt_data = rte_pktmbuf_mtod(mbuf, uint8_t*);
 
+    t_ps_arp_table* table = ps_arp_table_instance();
+    t_ps_arp_entry* entry = rte_malloc("arp entry", sizeof(struct ps_arp_entry), 0);
+    if (entry){
+        memset(entry, 0, sizeof(struct ps_arp_entry));
+        entry->ip = dip;
+        memset(entry->mac, 0xFF, RTE_ETHER_ADDR_LEN);
+        entry->status = ARP_ENTRY_STATUS_INCOMPLETE;
+
+        LL_ADD(table, entry);
+        table->count++;
+    }
     ps_encode_arp_pkt_broadcase(pkt_data, opcode, src_mac, sip, dip);
 
     return mbuf;

@@ -4,19 +4,25 @@
 #include <stdlib.h>
 #include <rte_ethdev.h>
 #include <rte_ring.h>
+#include <string.h>
 
 #include "ps_link.h"
 #include "ps_udp.h"
+#include "ps_tcp.h"
+
 
 #define BUFFER_SIZE 4096
 
+#define MAX_FD  65536
+
 typedef struct s_ps_local_host{
     int fd;
-    uint8_t protocal;
 
     uint32_t local_ip;
-    uint8_t local_mac[RTE_ETHER_ADDR_LEN];
     uint16_t local_port;
+    uint8_t protocal;
+
+    uint8_t local_mac[RTE_ETHER_ADDR_LEN];
 
     struct s_ps_local_host* next;
     struct s_ps_local_host* prev;
@@ -36,8 +42,7 @@ typedef struct s_ps_local_host_link{
 
 
 extern uint8_t gSrcMac[RTE_ETHER_ADDR_LEN];
-
-t_ps_local_host* ps_get_hostinfo_from_fd(int sockfd);
+void* ps_get_hostinfo_from_fd(int sockfd);
 t_ps_local_host* ps_get_hostinfo_from_ip_port(uint32_t ip, uint16_t port, uint8_t protocal);
 void ps_print_host_info(t_ps_local_host* host);
 
@@ -50,5 +55,9 @@ size_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
                     const struct sockaddr* dest_addr, socklen_t addrlen);
 
 int ps_close(int sockfd);
+ssize_t ps_send(int fd, const void* buf, size_t len, int flags);
+ssize_t ps_recv(int fd, void* buf, int len, int flags);
+int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len);
+int ps_listen(int fd, int backlog);
 
 #endif

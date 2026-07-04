@@ -14,6 +14,7 @@
 #include "ps_udp.h"
 #include "ps_ringbuffer.h"
 #include "ps_hook.h"
+#include "ps_tcp.h"
 
 #define ENABLE_SEND     1
 #define ENABLE_ARP      1
@@ -114,23 +115,31 @@ static int ps_packet_process(void* arg){
                         rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
                     } else if (opcode == RTE_ARP_OP_REPLY){
                         printf("arp reply: \n");
-                        uint8_t* hwaddr = ps_ip_get_mac(arp_hdr->arp_data.arp_sip);
+                        // uint8_t* hwaddr = ps_ip_get_mac(arp_hdr->arp_data.arp_sip);
                         t_ps_arp_table* table = ps_arp_table_instance();
-                        if (hwaddr == NULL){
-                            t_ps_arp_entry* entry = rte_malloc("arp entry", sizeof(struct ps_arp_entry), 0);
-                            if (entry){
-                                memset(entry, 0, sizeof(struct ps_arp_entry));
-                                entry->ip = arp_hdr->arp_data.arp_sip;
+                        t_ps_arp_entry* entry = table->head;
+                        for (entry = table->head; entry != NULL; entry = entry->next){
+                            if (entry->ip == arp_hdr->arp_data.arp_sip){
                                 rte_memcpy(entry->mac, arp_hdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
                                 entry->status = ARP_ENTRY_STATUS_DYMANIC;
-
-                                LL_ADD(table, entry);
-                                table->count++;
                             }
                         }
+                        
+
+                        // if (hwaddr == NULL){
+                        //     t_ps_arp_entry* entry = rte_malloc("arp entry", sizeof(struct ps_arp_entry), 0);
+                        //     if (entry){
+                        //         memset(entry, 0, sizeof(struct ps_arp_entry));
+                        //         entry->ip = arp_hdr->arp_data.arp_sip;
+                                
+
+                        //         LL_ADD(table, entry);
+                        //         table->count++;
+                        //     }
+                        // }
 
                         int i = 0;
-                        t_ps_arp_entry* entry = table->head;
+                        entry = table->head;
                         for (i = 0; i < table->count; i++){
                             printf("mac: ");
                             ps_print_mac(entry->mac);
@@ -153,6 +162,9 @@ static int ps_packet_process(void* arg){
             if (ipv4_hdr->next_proto_id == IPPROTO_UDP){
                 ps_udp_process(pkts[i]);
             }
+            if (ipv4_hdr->next_proto_id == IPPROTO_TCP){
+                ps_tcp_process(pkts[i]);
+            }
             // ICMP
 #if ENABLE_ICMP
             if (ipv4_hdr->next_proto_id == IPPROTO_ICMP){
@@ -173,7 +185,7 @@ static int ps_packet_process(void* arg){
             }
 #endif 
         }
-
+        ps_tcp_out(mbuf_pool);
         ps_udp_out(mbuf_pool);
     }
     return 0;
@@ -223,7 +235,7 @@ int ps_udp_entry(void* arg){
 #endif
 
 
-
+extern int ps_tcp_entry(void* arg);
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
@@ -271,6 +283,10 @@ int main(int argc, char* argv[]){
     
     lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
     rte_eal_remote_launch(ps_udp_entry, mbuf_pool, lcore_id);
+
+    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    rte_eal_remote_launch(ps_tcp_entry, mbuf_pool, lcore_id);
+
 
     // main loop
     while(1){

@@ -4,6 +4,7 @@
 #define DEFAULT_FD  3
 
 t_ps_local_host_link* lhost;
+unsigned char ps_fd_table[MAX_FD] = {0};
 
 void ps_print_host_info(t_ps_local_host* host){
     printf("------------host info------------\n");
@@ -18,17 +19,36 @@ void ps_print_host_info(t_ps_local_host* host){
 }
 
 static int ps_get_fd_from_bitmap(void){
-    // TODO
     int fd = DEFAULT_FD;
-
-    return fd;
+    for (; fd < MAX_FD; fd++){
+        if ((ps_fd_table[fd/8] & (0x1 << (1 % 8))) == 0){
+            ps_fd_table[fd/8] |= (0x1 << (1 % 8));
+            return fd;
+        }
+    }
+    return -1;
 }
 
-t_ps_local_host* ps_get_hostinfo_from_fd(int sockfd){
+static int ps_set_fd_in_bitmap(int fd){
+    if (fd >= MAX_FD)   return -1;
+    ps_fd_table[fd/8] &= ~(0x1 << (1 % 8));
+
+    return 0;
+}
+
+void* ps_get_hostinfo_from_fd(int sockfd){
     t_ps_local_host* host;
     for (host = lhost->head; host != NULL; host = host->next){
         if (sockfd == host->fd){
             return host;
+        }
+    }
+
+    t_ps_tcp_ctl_block* block;
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    for (block = table->tcp_block_link->head; block != NULL; block = block->next){
+        if (block->fd == sockfd){
+            return block;
         }
     }
 
@@ -46,64 +66,263 @@ t_ps_local_host* ps_get_hostinfo_from_ip_port(uint32_t ip, uint16_t port, uint8_
     return NULL;
 }
 
+/**
+ * For tcp:
+ *      alloc tcp ctrl block
+ */
 int ps_socket(int domain, int type, int protocal){
     // unused
     (void)domain;
     (void)protocal;
     
     int fd = ps_get_fd_from_bitmap();
-    t_ps_local_host* host = rte_malloc("local host", sizeof(t_ps_local_host), 0);
-    if (host == NULL){
-        return -1;
-    }
-    memset(host, 0, sizeof(t_ps_local_host));
-
-    host->fd = fd;
     if (type == SOCK_DGRAM){
+        // UDP
+        t_ps_local_host* host = rte_malloc("local host", sizeof(t_ps_local_host), 0);
+        if (host == NULL){
+            return -1;
+        }
+        memset(host, 0, sizeof(t_ps_local_host));
+
+        host->fd = fd;
         host->protocal = IPPROTO_UDP;
+
+        host->recv_buffer = rte_ring_create("recv buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        if (host->recv_buffer == NULL){
+            rte_free(host);
+            return -1;
+        }
+
+        host->send_buffer = rte_ring_create("send buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        if (host->send_buffer == NULL){
+            rte_ring_free(host->recv_buffer);
+            rte_free(host);
+            return -1;
+        }
+
+        pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
+        rte_memcpy(&host->cond, &blank_cond, sizeof(pthread_cond_t));
+
+        pthread_mutex_t blank_mutex = PTHREAD_MUTEX_INITIALIZER;
+        rte_memcpy(&host->mutex, &blank_mutex, sizeof(pthread_mutex_t));
+
+        LL_ADD(lhost, host);
     }else if (type == SOCK_STREAM){
-        host->protocal = IPPROTO_TCP;
+        // TCP
+        t_ps_tcp_ctl_block* block = rte_malloc("socket block", sizeof(t_ps_tcp_ctl_block), 0);
+        if (block == NULL){
+            printf("ps_socket: rte_malloc error\n");
+        }
+        memset(block, 0, sizeof(t_ps_tcp_ctl_block));
+
+        block->fd = fd;
+        block->proto = IPPROTO_TCP;
+        block->next = NULL;
+        block->prev = NULL;
+
+        block->recv_buffer = rte_ring_create("recv buffer2", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        if (block->recv_buffer == NULL){
+            rte_free(block);
+            return -1;
+        }
+
+        block->send_buffer = rte_ring_create("send buffer2", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        if (block->send_buffer == NULL){
+            rte_ring_free(block->recv_buffer);
+            rte_free(block);
+            return -1;
+        }
+
+        pthread_mutex_t blank_mutex = PTHREAD_MUTEX_INITIALIZER;
+        rte_memcpy(&block->mutex, &blank_mutex, sizeof(pthread_mutex_t));
+        pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
+        rte_memcpy(&block->cond, &blank_cond, sizeof(pthread_cond_t));
+
+        t_ps_tcp_table* table = ps_get_tcp_table_instance();
+        LL_ADD(table->tcp_block_link, block);
     }
     
-    host->recv_buffer = rte_ring_create("recv buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
-    if (host->recv_buffer == NULL){
-        rte_free(host);
-        return -1;
-    }
-
-    host->send_buffer = rte_ring_create("send buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
-    if (host->send_buffer == NULL){
-        rte_ring_free(host->recv_buffer);
-        rte_free(host);
-        return -1;
-    }
-
-    pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
-    rte_memcpy(&host->cond, &blank_cond, sizeof(pthread_cond_t));
-
-    pthread_mutex_t blank_mutex = PTHREAD_MUTEX_INITIALIZER;
-    rte_memcpy(&host->mutex, &blank_mutex, sizeof(pthread_mutex_t));
-
-    LL_ADD(lhost, host);
-
     return fd;
 }
+
+
 
 int ps_bind(int sockfd, const struct sockaddr* addr, socklen_t addrlen){
     // unused
     (void)addrlen;
 
-    t_ps_local_host* host = ps_get_hostinfo_from_fd(sockfd);
+    t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)   return -1;
 
     const struct sockaddr_in* laddr = (const struct sockaddr_in*)addr;
-    host->local_port = laddr->sin_port;
-    rte_memcpy(&host->local_ip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
-    rte_memcpy(host->local_mac, gSrcMac, RTE_ETHER_ADDR_LEN);
-    
-    ps_print_host_info(host);
+    if (host->protocal == IPPROTO_UDP){
+        host->local_port = laddr->sin_port;
+        rte_memcpy(&host->local_ip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
+        rte_memcpy(host->local_mac, gSrcMac, RTE_ETHER_ADDR_LEN);
+    } else if (host->protocal == IPPROTO_TCP){
+        t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)host;
+        block->dport = laddr->sin_port;
+        rte_memcpy(&block->dip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
+        rte_memcpy(block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
+        block->status = PS_STATUS_CLOSED;
+    }
 
     return 0;
+}
+
+int ps_listen(int fd, int backlog){
+    (void) backlog;
+
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
+    if (block == NULL){
+        printf("ps_listen get block NULL\n");
+        return -1;
+    }
+
+    if (block->proto == IPPROTO_TCP){
+        block->status = PS_STATUS_LISTEN;
+    }
+
+    return 0;
+}
+
+static t_ps_tcp_ctl_block* ps_get_accpet_block(uint16_t dport){
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    t_ps_tcp_ctl_block* iter;
+    for (iter = table->tcp_block_link->head; iter != NULL; iter = iter->next){
+        if (dport == iter->dport && iter->fd == -1){
+            return iter;
+        }
+    } 
+    
+    return NULL;
+}
+
+int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
+    (void)addr_len;
+
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(sockfd);
+    if (block == NULL){
+        printf("ps_accept: get block NULL\n");
+        return -1;
+    }
+
+    if (block->proto == IPPROTO_TCP){
+        t_ps_tcp_ctl_block* accept_block = ps_get_accpet_block(block->dport);
+        pthread_mutex_lock(&block->mutex);
+        while((accept_block = ps_get_accpet_block(block->dport)) == NULL){
+            pthread_cond_wait(&block->cond, &block->mutex);
+        }
+        pthread_mutex_unlock(&block->mutex);
+
+        accept_block->fd = ps_get_fd_from_bitmap();
+        struct sockaddr_in* saddr = (struct sockaddr_in*)addr;
+        saddr->sin_port = accept_block->dport;
+        rte_memcpy(&saddr->sin_addr.s_addr, &accept_block->dip, sizeof(uint32_t));
+    
+        // printf("ps_accept return fd: %d\n", accept_block->fd);
+        return accept_block->fd;
+    }
+
+    return -1;
+}
+
+ssize_t ps_recv(int fd, void* buf, int len, int flags){
+    (void)flags; 
+
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
+    if (block == NULL){
+        printf("ps_recv: ps_listen get block NULL\n");
+        return -1;
+    }
+
+    ssize_t length = 0;
+    int nb_recv = 0;
+
+    if (block->proto == IPPROTO_TCP){
+        t_ps_tcp_fragment* fragment = NULL;
+        // nb_recv = rte_ring_mc_dequeue(block->recv_buffer, (void**)&fragment);
+        
+        pthread_mutex_lock(&block->mutex);
+        while ((nb_recv = rte_ring_mc_dequeue(block->recv_buffer, (void**)&fragment)) < 0){
+            pthread_cond_wait(&block->cond, &block->mutex);
+        }
+        pthread_mutex_unlock(&block->mutex);
+
+        if (fragment->data_len > len){
+            rte_memcpy(buf, fragment->data, len);
+            int i = 0;
+            for (i = 0; i < fragment->data_len - len; i++){
+                fragment->data[i] = fragment->data[len + i];
+            }
+            fragment->data_len -= len;
+            length = fragment->data_len;
+
+            rte_ring_mp_enqueue(block->recv_buffer, (void*)fragment);
+        } else if (fragment->data_len == 0){
+            rte_free(fragment);
+            return 0;
+        } else{
+            rte_memcpy(buf, fragment->data, fragment->data_len);
+            length = fragment->data_len;
+
+            rte_free(fragment->data);
+            fragment->data = NULL;
+            rte_free(fragment);
+        }
+    }
+
+    return length;
+}
+
+ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
+    (void)flags;
+
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
+    if (block == NULL){
+        printf("ps_listen get block NULL\n");
+        return -1;
+    }
+
+    ssize_t length = 0;
+    
+
+    if (block->proto == IPPROTO_TCP){
+        // fragment
+        t_ps_tcp_fragment* fragment = rte_malloc("tcp_fragment", sizeof(t_ps_tcp_fragment), 0);
+        if (fragment == NULL){
+            printf("rte_malloc error\n");
+        }
+        memset(fragment, 0, sizeof(t_ps_tcp_fragment));
+
+        fragment->dst_port = block->sport;
+        fragment->src_port = block->dport;
+        fragment->recv_ack = block->recv_ack_num;
+        fragment->sent_seq = block->send_seq_num;
+        fragment->tcp_flags = RTE_TCP_ACK_FLAG | RTE_TCP_PSH_FLAG;
+        fragment->rx_win = PS_TCP_INIT_WINDOW;
+        fragment->data_off = 0x50;
+        
+        fragment->data = rte_malloc("fragment data", len + 1, 0);
+        if (fragment->data == NULL){
+            printf("ps_send rte_malloc error\n");
+            return -1;
+        }
+        memset(fragment->data, 0, len+1);
+
+        rte_memcpy(fragment->data, buf, len);
+        fragment->data[len] = '\0';
+        fragment->data_len = len;
+
+        length = len;
+
+
+        rte_ring_mp_enqueue(block->send_buffer, (void*)fragment);
+        // TODO 
+        // rte_ring_mp_enqueue < 0
+    }
+
+    return length;
 }
 
 ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags, 
@@ -113,7 +332,7 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
     (void)flags;
     (void)addr_len;
 
-    t_ps_local_host* host = ps_get_hostinfo_from_fd(sockfd);
+    t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)  return -1;
 
     t_ps_offload* offload = NULL;
@@ -124,12 +343,6 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
         pthread_cond_wait(&host->cond, &host->mutex);
     }
     pthread_mutex_unlock(&host->mutex);
-
-    // nb = rte_ring_mc_dequeue(host->send_buffer, (void**)&offload);
-    // if (nb < 0){
-    //     printf("recvfrom rte_ring_mc_dequeue nb = 0\n");
-    //     return -1;
-    // }
 
     struct sockaddr_in* saddr = (struct sockaddr_in*)src_addr;
     saddr->sin_port = offload->dport;
@@ -168,7 +381,7 @@ size_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
     (void)flags;
     (void)addrlen;
 
-    t_ps_local_host* host = ps_get_hostinfo_from_fd(sockfd);
+    t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)   return -1;
 
     t_ps_offload* offload = NULL;
@@ -199,19 +412,53 @@ size_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
 }
 
 int ps_close(int sockfd){
-    t_ps_local_host* host = ps_get_hostinfo_from_fd(sockfd);
+    t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)   return -1;
 
-    LL_DELETE(lhost, host);
+    if (host->protocal == IPPROTO_UDP){
+        LL_DELETE(lhost, host);
 
-    if (host->recv_buffer != NULL){
-        rte_ring_free(host->recv_buffer);
-    }
-    if (host->send_buffer != NULL){
-        rte_ring_free(host->send_buffer);
-    }
+        if (host->recv_buffer != NULL){
+            rte_ring_free(host->recv_buffer);
+        }
+        if (host->send_buffer != NULL){
+            rte_ring_free(host->send_buffer);
+        }
 
-    rte_free(host);
+        ps_set_fd_in_bitmap(sockfd);
+
+        rte_free(host);
+    }else if (host->protocal == IPPROTO_TCP){
+        t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)host;
+        if (block->status != PS_STATUS_LISTEN){
+            t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
+            if (fin_fragment == NULL){
+                return -1;
+            }
+            fin_fragment->data = NULL;
+            fin_fragment->data_len = 0;
+            fin_fragment->src_port = block->dport;
+            fin_fragment->dst_port = block->sport;
+            fin_fragment->sent_seq = block->send_seq_num;
+            fin_fragment->recv_ack = block->recv_ack_num;
+
+            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG;
+            fin_fragment->rx_win = PS_TCP_INIT_WINDOW;
+
+            fin_fragment->data_off = 0x50;
+
+            printf("set last ack\n");
+            rte_ring_mp_enqueue(block->send_buffer, (void*)fin_fragment);
+            block->status = PS_STATUS_LAST_ACK;
+            ps_set_fd_in_bitmap(sockfd);
+        }else{
+            // create in socket
+            t_ps_tcp_table* table = ps_get_tcp_table_instance();
+            LL_DELETE(table->tcp_block_link, block);
+            rte_free(block);
+        }
+        
+    }
 
     return 0;
 }

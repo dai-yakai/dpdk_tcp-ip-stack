@@ -17,8 +17,13 @@
 
 #define ARP_ENTRY_STATUS_DYMANIC 1
 #define ARP_ENTRY_STATUS_STATIC  2
+#define ARP_ENTRY_STATUS_INCOMPLETE 3
 
 #define TIMER_RESOLUTION_CYCLES  600000000000ULL        // 2ms * 1000 * 30
+
+static const uint8_t broadcast_mac[RTE_ETHER_ADDR_LEN] = {
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+};
 
 // arp table entry
 typedef struct ps_arp_entry{
