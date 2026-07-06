@@ -10,6 +10,7 @@
 #define recv        ps_recv
 #define accept      ps_accept
 #define listen      ps_listen
+#define connect     ps_connect
 
 #define epoll_create ps_epoll_create
 #define epoll_wait   ps_epoll_wait

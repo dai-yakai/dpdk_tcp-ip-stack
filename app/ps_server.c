@@ -169,6 +169,48 @@ int ps_epoll_entry(void* arg){
     }
 }
 
+extern int ps_tcp_client(void* arg);
+int ps_tcp_client(void* arg){
+    (void)arg;
+
+    int sockfd,sendbytes;
+    struct sockaddr_in serv_addr;
+
+    if((sockfd = socket(AF_INET,SOCK_STREAM,0)) < 0) {
+        perror("socket");
+        exit(1);
+    }
+
+
+    serv_addr.sin_family 	= AF_INET;
+    serv_addr.sin_port 		= htons(8888); 
+    serv_addr.sin_addr.s_addr   = inet_addr("192.168.137.1"); 
+    bzero(&(serv_addr.sin_zero),8); 
+
+
+    if((connect(sockfd, (struct sockaddr *)&serv_addr,sizeof(struct sockaddr))) < 0) {
+        perror("connect failed!");
+        exit(1);
+    }
+
+    printf("connect successful! \n");
+
+    if((sendbytes = send(sockfd, "hello", 5, 0)) < 0) {
+        perror("send");
+        exit(1);
+    }
+
+    char buffer[1024] = {0};
+    int nrecv = recv(sockfd, buffer, 1024, 0);
+    printf("client recv: %s\n", buffer);
+
+    // printf("send successful! %d \n",sendbytes);
+
+    close(sockfd);
+
+    return 0;
+}
+
 int ps_app(void* arg){
-    return ps_epoll_entry(arg);
+    return ps_tcp_client(arg);
 }

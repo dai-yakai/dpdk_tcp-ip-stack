@@ -1,5 +1,6 @@
 #include "ps_api.h"
 #include "ps_link.h"
+#include "ps_config.h"
 
 #define DEFAULT_FD  3
 
@@ -227,6 +228,70 @@ int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
     return -1;
 }
 
+static int ps_tcp_sent_syn_fragment(t_ps_tcp_ctl_block* block){
+    t_ps_tcp_fragment* tcp_fragment = rte_malloc("tcp fragment1", sizeof(t_ps_tcp_fragment), 0);
+    if (tcp_fragment == NULL){
+        return -1;
+    }
+    memset(tcp_fragment, 0, sizeof(t_ps_tcp_fragment));
+
+    tcp_fragment->src_port = block->dport;
+    tcp_fragment->dst_port = block->sport;
+    tcp_fragment->sent_seq = block->send_seq_num;
+
+    tcp_fragment->rx_win = PS_TCP_INIT_WINDOW;
+
+    tcp_fragment->data_off = 0x50;
+    tcp_fragment->data = NULL;
+    tcp_fragment->data_len = 0;
+
+    tcp_fragment->tcp_flags = RTE_TCP_SYN_FLAG;
+
+    rte_ring_mp_enqueue(block->send_buffer, tcp_fragment);
+
+    return 0;
+}
+
+// for client
+int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
+    (void)addrlen;
+    
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(sockfd);
+    if (block == NULL){
+        printf("ps_recv: ps_listen get block NULL\n");
+        return -1;
+    }
+
+    if (block->proto == IPPROTO_TCP){
+        // bind address and port in block
+        const struct sockaddr_in* laddr = (const struct sockaddr_in*)addr;
+        block->sport = laddr->sin_port;
+        rte_memcpy(&block->sip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
+        rte_memcpy(block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
+        if (!block->is_bind_address){
+            block->dport = htons(CLIENT_PORT);
+            
+            struct in_addr clinet_addr = {0};
+            inet_pton(AF_INET, CLIENT_ADDRESS, &clinet_addr);
+            rte_memcpy(&block->dip, &clinet_addr.s_addr, sizeof(uint32_t));
+        }
+        
+        // sent SYN tcp fragment
+        ps_tcp_sent_syn_fragment(block);
+        // set status
+        block->status = PS_STATUS_SYN_SENT;
+
+        // wait three-way handshake success
+        pthread_mutex_lock(&block->mutex);
+        while(block->status == PS_STATUS_SYN_SENT){
+            pthread_cond_wait(&block->cond, &block->mutex);
+        }
+        pthread_mutex_unlock(&block->mutex);
+    }
+
+    return 0;
+}
+
 ssize_t ps_recv(int fd, void* buf, int len, int flags){
     (void)flags; 
 
@@ -430,7 +495,7 @@ int ps_close(int sockfd){
         rte_free(host);
     }else if (host->protocal == IPPROTO_TCP){
         t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)host;
-        if (block->status != PS_STATUS_LISTEN){
+        if (block->status == PS_STATUS_LISTEN){
             t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
             if (fin_fragment == NULL){
                 return -1;
@@ -451,7 +516,28 @@ int ps_close(int sockfd){
             rte_ring_mp_enqueue(block->send_buffer, (void*)fin_fragment);
             block->status = PS_STATUS_LAST_ACK;
             ps_set_fd_in_bitmap(sockfd);
-        }else{
+        } else if (block->status == PS_STATUS_ESTABLISHED){
+            printf("go into established\n");
+            t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
+            if (fin_fragment == NULL){
+                return -1;
+            }
+            fin_fragment->data = NULL;
+            fin_fragment->data_len = 0;
+            fin_fragment->src_port = block->dport;
+            fin_fragment->dst_port = block->sport;
+            fin_fragment->sent_seq = block->send_seq_num;
+            fin_fragment->recv_ack = block->recv_ack_num;
+
+            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG;
+            fin_fragment->rx_win = PS_TCP_INIT_WINDOW;
+
+            fin_fragment->data_off = 0x50;
+
+            printf("set last ack\n");
+            rte_ring_mp_enqueue(block->send_buffer, (void*)fin_fragment);
+            block->status = PS_STATUS_FIN_WAIT1;
+        } else{
             // create in socket
             t_ps_tcp_table* table = ps_get_tcp_table_instance();
             LL_DELETE(table->tcp_block_link, block);

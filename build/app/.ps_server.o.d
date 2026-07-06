@@ -257,6 +257,7 @@ ps_server.o: /home/d/dpdk/patronus-stack/app/ps_server.c \
  /home/d/dpdk/patronus-stack/include/ps_config.h \
  /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
  /home/d/dpdk/patronus-stack/include/ps_tcp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
  /home/d/dpdk/patronus-stack/include/ps_epoll.h /usr/include/assert.h \
  /home/d/dpdk/patronus-stack/include/ps_rbtree.h \
  /home/d/dpdk/patronus-stack/include/ps_epoll.h

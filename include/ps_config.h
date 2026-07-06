@@ -4,4 +4,7 @@
 #define MALLOC_DEBUG        0
 #define ENABLE_PRINT_ARP    0
 
+#define CLIENT_ADDRESS      "192.168.137.225"
+#define CLIENT_PORT         7777
+
 #endif

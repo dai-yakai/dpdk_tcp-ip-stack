@@ -253,4 +253,5 @@ ps_epoll.o: /home/d/dpdk/patronus-stack/src/ps_epoll.c \
  /home/d/dpdk/patronus-stack/include/ps_config.h \
  /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
  /home/d/dpdk/patronus-stack/include/ps_tcp.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
  /home/d/dpdk/patronus-stack/include/ps_epoll.h

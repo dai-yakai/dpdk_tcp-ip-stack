@@ -245,6 +245,7 @@ ps_tcp.o: /home/d/dpdk/patronus-stack/src/ps_tcp.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /usr/include/arpa/inet.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
  /home/d/dpdk/patronus-stack/include/ps_link.h \
  /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
  /home/d/dpdk/patronus-stack/include/ps_malloc.h \

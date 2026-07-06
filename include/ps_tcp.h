@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <rte_malloc.h>
 #include <rte_errno.h>
+#include <rte_timer.h>
 
 #include "ps_link.h"
 #include "ps_ringbuffer.h"
@@ -69,6 +70,8 @@ typedef struct s_ps_tcp_ctl_block{
     pthread_cond_t cond;
 
     uint32_t pending_events;
+
+    uint8_t is_bind_address;
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{
