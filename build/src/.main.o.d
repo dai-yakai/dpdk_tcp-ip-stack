@@ -243,6 +243,9 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /usr/include/arpa/inet.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_kni.h \
+ /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pci.h \
+ /home/dpdk-stable-19.08.2//lib/librte_eal/linux/eal/include/rte_kni_common.h \
  /home/d/dpdk/patronus-stack/include/ps_arp.h \
  /home/d/dpdk/patronus-stack/include/ps_link.h \
  /home/d/dpdk/patronus-stack/include/ps_malloc.h \

@@ -72,6 +72,8 @@ typedef struct s_ps_tcp_ctl_block{
     uint32_t pending_events;
 
     uint8_t is_bind_address;
+
+    struct rte_timer time_wait_timer;
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{

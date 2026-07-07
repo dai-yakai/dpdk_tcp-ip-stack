@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <rte_malloc.h>
+#include <rte_kni.h>
 
 #include "ps_arp.h"
 #include "ps_icmp.h"
@@ -86,6 +87,7 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
 static int ps_packet_process(void* arg){
     struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
     t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    uint64_t prev_timer_tsc = rte_rdtsc();
 
     while(1){
         struct rte_mbuf* pkts[BURST_SIZE];
@@ -100,10 +102,10 @@ static int ps_packet_process(void* arg){
                 
                 struct in_addr addr;
                 addr.s_addr = arp_hdr->arp_data.arp_sip;
-                printf("arp src: %s\n", inet_ntoa(addr));
+                // printf("arp src: %s\n", inet_ntoa(addr));
 
                 addr.s_addr = arp_hdr->arp_data.arp_tip;
-                printf("arp dst: %s\n", inet_ntoa(addr));
+                // printf("arp dst: %s\n", inet_ntoa(addr));
 
                 inet_pton(AF_INET, gDPDKListenIp_uint32, &addr);
                 
@@ -114,7 +116,7 @@ static int ps_packet_process(void* arg){
                             arp_hdr->arp_data.arp_tip, arp_hdr->arp_data.arp_sip);
                         rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
                     } else if (opcode == RTE_ARP_OP_REPLY){
-                        printf("arp reply: \n");
+                        // printf("arp reply: \n");
                         // uint8_t* hwaddr = ps_ip_get_mac(arp_hdr->arp_data.arp_sip);
                         t_ps_arp_table* table = ps_arp_table_instance();
                         t_ps_arp_entry* entry = table->head;
@@ -128,11 +130,11 @@ static int ps_packet_process(void* arg){
                         int i = 0;
                         entry = table->head;
                         for (i = 0; i < table->count; i++){
-                            printf("mac: ");
-                            ps_print_mac(entry->mac);
+                            // printf("mac: ");
+                            // ps_print_mac(entry->mac);
                             struct in_addr addr;
                             addr.s_addr = entry->ip;
-                            printf("ip: %s\n", inet_ntoa(addr));
+                            // printf("ip: %s\n", inet_ntoa(addr));
                         }
                     } 
                 }
@@ -172,6 +174,12 @@ static int ps_packet_process(void* arg){
             }
 #endif 
         }
+        uint64_t now = rte_rdtsc();
+        if (now - prev_timer_tsc >= TIMER_RESOLUTION_CYCLES) {
+            rte_timer_manage();
+            prev_timer_tsc = now;
+        }
+
         ps_tcp_out(mbuf_pool);
         ps_udp_out(mbuf_pool);
     }
@@ -198,6 +206,13 @@ int main(int argc, char* argv[]){
     // init
     ps_init_port(mbuf_pool);
     rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
+
+#if ENABLE_KNI_APP
+    if (-1 == rte_kni_init(gDpdkPortId)){
+        rte_exit(EXIT_FAILURE, "init kni error\n");
+    }
+    
+#endif
 
     // start timer
     rte_timer_subsystem_init();

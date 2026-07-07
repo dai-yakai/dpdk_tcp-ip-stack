@@ -7,6 +7,7 @@
 t_ps_local_host_link* lhost;
 unsigned char ps_fd_table[MAX_FD] = {0};
 
+/***************************TOOL ************************ */
 void ps_print_host_info(t_ps_local_host* host){
     printf("------------host info------------\n");
     printf("host sockfd: %d\n", host->fd);
@@ -67,6 +68,50 @@ t_ps_local_host* ps_get_hostinfo_from_ip_port(uint32_t ip, uint16_t port, uint8_
     return NULL;
 }
 
+// alloc port randomly
+#define PS_EPHEMERAL_PORT_MIN 49152
+#define PS_EPHEMERAL_PORT_MAX 65535
+#define PS_EPHEMERAL_PORT_NUM \
+    (PS_EPHEMERAL_PORT_MAX - PS_EPHEMERAL_PORT_MIN + 1)
+
+static int ps_tcp_local_port_used(uint16_t port)
+{
+    t_ps_tcp_table *table = ps_get_tcp_table_instance();
+
+    for (t_ps_tcp_ctl_block *iter = table->tcp_block_link->head;
+         iter != NULL;
+         iter = iter->next) {
+
+        if (iter->dport == port &&
+            iter->status != PS_STATUS_CLOSED) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+
+static uint16_t ps_tcp_alloc_local_port(void)
+{
+    uint32_t start = (uint32_t)(rte_rand() % PS_EPHEMERAL_PORT_NUM);
+
+    for (uint32_t i = 0; i < PS_EPHEMERAL_PORT_NUM; i++) {
+        uint16_t host_port =
+            PS_EPHEMERAL_PORT_MIN +
+            (uint16_t)((start + i) % PS_EPHEMERAL_PORT_NUM);
+
+        uint16_t net_port = htons(host_port);
+
+        if (!ps_tcp_local_port_used(net_port))
+            return net_port;
+    }
+
+    return 0;
+}
+
+/********************************************************* */
+
 /**
  * For tcp:
  *      alloc tcp ctrl block
@@ -121,6 +166,9 @@ int ps_socket(int domain, int type, int protocal){
         block->next = NULL;
         block->prev = NULL;
 
+        uint32_t seed = (uint32_t)rte_rdtsc();
+        block->send_seq_num = rand_r(&seed);
+
         block->recv_buffer = rte_ring_create("recv buffer2", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
         if (block->recv_buffer == NULL){
             rte_free(block);
@@ -138,14 +186,14 @@ int ps_socket(int domain, int type, int protocal){
         rte_memcpy(&block->mutex, &blank_mutex, sizeof(pthread_mutex_t));
         pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
         rte_memcpy(&block->cond, &blank_cond, sizeof(pthread_cond_t));
-
+        rte_timer_init(&block->time_wait_timer);
+        
         t_ps_tcp_table* table = ps_get_tcp_table_instance();
         LL_ADD(table->tcp_block_link, block);
     }
     
     return fd;
 }
-
 
 
 int ps_bind(int sockfd, const struct sockaddr* addr, socklen_t addrlen){
@@ -269,7 +317,13 @@ int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
         rte_memcpy(&block->sip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
         rte_memcpy(block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
         if (!block->is_bind_address){
-            block->dport = htons(CLIENT_PORT);
+            // alloc port randomly
+            uint16_t port = ps_tcp_alloc_local_port();
+            if (port == 0){
+                printf("alloc port error in connect\n");
+                return -1;
+            }
+            block->dport = htons(port);
             
             struct in_addr clinet_addr = {0};
             inet_pton(AF_INET, CLIENT_ADDRESS, &clinet_addr);
@@ -495,7 +549,7 @@ int ps_close(int sockfd){
         rte_free(host);
     }else if (host->protocal == IPPROTO_TCP){
         t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)host;
-        if (block->status == PS_STATUS_LISTEN){
+        if (block->status == PS_STATUS_CLOSE_WAIT){
             t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
             if (fin_fragment == NULL){
                 return -1;
@@ -529,12 +583,11 @@ int ps_close(int sockfd){
             fin_fragment->sent_seq = block->send_seq_num;
             fin_fragment->recv_ack = block->recv_ack_num;
 
-            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG;
+            fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
             fin_fragment->rx_win = PS_TCP_INIT_WINDOW;
 
             fin_fragment->data_off = 0x50;
 
-            printf("set last ack\n");
             rte_ring_mp_enqueue(block->send_buffer, (void*)fin_fragment);
             block->status = PS_STATUS_FIN_WAIT1;
         } else{
