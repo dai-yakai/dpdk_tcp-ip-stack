@@ -25788,7 +25788,7 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
 .debug_pubnames
  *(.debug_pubnames)
 
-.debug_info     0x0000000000000000    0x73206
+.debug_info     0x0000000000000000    0x731f2
  *(.debug_info .gnu.linkonce.wi.*)
  .debug_info    0x0000000000000000     0x9472 src/main.o
  .debug_info    0x0000000000009472     0x7368 src/ps_arp.o
@@ -25802,8 +25802,8 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_info    0x00000000000440a4     0xf30f src/ps_tcp.o
  .debug_info    0x00000000000533b3     0x6c44 app/ps_server.o
  .debug_info    0x0000000000059ff7     0x7419 src/ps_epoll.o
- .debug_info    0x0000000000061410     0x9a1c src/ps_dns.o
- .debug_info    0x000000000006ae2c     0x83da /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
+ .debug_info    0x0000000000061410     0x9a08 src/ps_dns.o
+ .debug_info    0x000000000006ae18     0x83da /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
 
 .debug_abbrev   0x0000000000000000     0x6059
  *(.debug_abbrev)
@@ -25822,7 +25822,7 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_abbrev  0x0000000000004f02      0x8b6 src/ps_dns.o
  .debug_abbrev  0x00000000000057b8      0x8a1 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
 
-.debug_line     0x0000000000000000    0x1843a
+.debug_line     0x0000000000000000    0x18445
  *(.debug_line .debug_line.* .debug_line_end)
  .debug_line    0x0000000000000000     0x1288 src/main.o
  .debug_line    0x0000000000001288     0x13a1 src/ps_arp.o
@@ -25836,8 +25836,8 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_line    0x000000000000de99     0x4b7f src/ps_tcp.o
  .debug_line    0x0000000000012a18      0xa79 app/ps_server.o
  .debug_line    0x0000000000013491     0x12b9 src/ps_epoll.o
- .debug_line    0x000000000001474a     0x2725 src/ps_dns.o
- .debug_line    0x0000000000016e6f     0x15cb /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
+ .debug_line    0x000000000001474a     0x2730 src/ps_dns.o
+ .debug_line    0x0000000000016e7a     0x15cb /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
 
 .debug_frame
  *(.debug_frame)
@@ -25873,7 +25873,7 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_str     0x000000000000629e      0xcf7 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
                                        0x54e6 (size before relaxing)
 
-.debug_loc      0x0000000000000000    0x54093
+.debug_loc      0x0000000000000000    0x53fcb
  *(.debug_loc)
  .debug_loc     0x0000000000000000     0x4181 src/main.o
  .debug_loc     0x0000000000004181     0x41f0 src/ps_arp.o
@@ -25887,8 +25887,8 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_loc     0x0000000000032b4c    0x136c3 src/ps_tcp.o
  .debug_loc     0x000000000004620f      0x998 app/ps_server.o
  .debug_loc     0x0000000000046ba7     0x329c src/ps_epoll.o
- .debug_loc     0x0000000000049e43     0x73dc src/ps_dns.o
- .debug_loc     0x000000000005121f     0x2e74 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
+ .debug_loc     0x0000000000049e43     0x7314 src/ps_dns.o
+ .debug_loc     0x0000000000051157     0x2e74 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
 
 .debug_macinfo
  *(.debug_macinfo)
@@ -25908,7 +25908,7 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
 .debug_pubtypes
  *(.debug_pubtypes)
 
-.debug_ranges   0x0000000000000000    0x125a0
+.debug_ranges   0x0000000000000000    0x125f0
  *(.debug_ranges)
  .debug_ranges  0x0000000000000000      0xb20 src/main.o
  .debug_ranges  0x0000000000000b20      0x9d0 src/ps_arp.o
@@ -25922,8 +25922,8 @@ LOAD /usr/lib/gcc/x86_64-linux-gnu/9/../../../x86_64-linux-gnu/crtn.o
  .debug_ranges  0x000000000000ba40     0x4330 src/ps_tcp.o
  .debug_ranges  0x000000000000fd70      0x220 app/ps_server.o
  .debug_ranges  0x000000000000ff90      0x9b0 src/ps_epoll.o
- .debug_ranges  0x0000000000010940     0x1560 src/ps_dns.o
- .debug_ranges  0x0000000000011ea0      0x700 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
+ .debug_ranges  0x0000000000010940     0x15b0 src/ps_dns.o
+ .debug_ranges  0x0000000000011ef0      0x700 /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/lib/librte_pmd_vdev_netvsc.a(vdev_netvsc.o)
 
 .debug_macro
  *(.debug_macro)

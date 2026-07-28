@@ -58,7 +58,7 @@ bool get_AAAA_Record(uint8_t addr[16], const char domain_name[])
   }
 }
 
-bool get_TXT_Record(char **addr, const char domain_name[])
+bool get_TXT_Record(const char **addr, const char domain_name[])
 {
   if (strcmp("foo.bar.com", domain_name) == 0) {
     *addr = "abcdefg";
@@ -74,7 +74,7 @@ bool get_TXT_Record(char **addr, const char domain_name[])
 
 void print_hex(uint8_t *buf, size_t len)
 {
-  int i;
+  size_t i;
   printf("%zu bytes:\n", len);
   for (i = 0; i < len; i += 1)
     printf("%02x ", buf[i]);
@@ -196,7 +196,7 @@ void put32bits(uint8_t **buffer, uint32_t value)
 char *decode_domain_name(const uint8_t **buf, size_t buflen)
 {
   char domain[256];
-  for (int i = 1; i < MIN(256, buflen); i += 1) {
+  for (size_t i = 1; i < MIN(256, buflen); i += 1) {
     uint8_t c = (*buf)[i];
     if (c == 0) {
       domain[i - 1] = 0;
@@ -308,7 +308,7 @@ bool decode_msg(struct Message *msg, const uint8_t *buf, size_t buflen)
 
   // parse questions
   uint32_t qcount = msg->qdCount;
-  for (int i = 0; i < qcount; i += 1) {
+  for (size_t i = 0; i < qcount; i += 1) {
     struct Question *q = calloc(1, sizeof(struct Question));
 
     q->qName = decode_domain_name(&cur, end - cur);

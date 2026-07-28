@@ -105,7 +105,7 @@ struct Question {
 union ResourceData {
   struct {
     uint8_t txt_data_len;
-    char *txt_data;
+    const char *txt_data;
   } txt_record;
   struct {
     uint8_t addr[4];
@@ -178,7 +178,7 @@ size_t get16bits(const uint8_t **buffer);
 void print_message(struct Message *msg);
 void print_resource_record(struct ResourceRecord *rr);
 void print_hex(uint8_t *buf, size_t len);
-bool get_TXT_Record(char **addr, const char domain_name[]);
+bool get_TXT_Record(const char **addr, const char domain_name[]);
 bool get_AAAA_Record(uint8_t addr[16], const char domain_name[]);
 bool get_A_Record(uint8_t addr[4], const char domain_name[]);
 void free_questions(struct Question *qq);
