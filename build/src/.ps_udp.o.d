@@ -1,7 +1,7 @@
-ps_udp.o: /home/d/dpdk/patronus-stack/src/ps_udp.c \
+ps_udp.o: /home/d/dpdk/test/patronus-stack/src/ps_udp.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_udp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/stdint.h /usr/include/stdint.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
@@ -245,14 +245,15 @@ ps_udp.o: /home/d/dpdk/patronus-stack/src/ps_udp.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
  /usr/include/arpa/inet.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
- /home/d/dpdk/patronus-stack/include/ps_api.h \
- /home/d/dpdk/patronus-stack/include/ps_link.h \
- /home/d/dpdk/patronus-stack/include/ps_udp.h \
- /home/d/dpdk/patronus-stack/include/ps_tcp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_api.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_link.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_tcp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
- /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
- /home/d/dpdk/patronus-stack/include/ps_malloc.h \
- /home/d/dpdk/patronus-stack/include/ps_config.h \
- /home/d/dpdk/patronus-stack/include/ps_arp.h \
- /home/d/dpdk/patronus-stack/include/ps_epoll.h /usr/include/assert.h \
- /home/d/dpdk/patronus-stack/include/ps_rbtree.h
+ /home/d/dpdk/test/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_malloc.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_epoll.h \
+ /usr/include/assert.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_rbtree.h

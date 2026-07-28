@@ -1,8 +1,9 @@
-ps_epoll.o: /home/d/dpdk/patronus-stack/src/ps_epoll.c \
+ps_epoll.o: /home/d/dpdk/test/patronus-stack/src/ps_epoll.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/include/ps_epoll.h /usr/include/pthread.h \
- /usr/include/features.h /usr/include/x86_64-linux-gnu/sys/cdefs.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_epoll.h \
+ /usr/include/pthread.h /usr/include/features.h \
+ /usr/include/x86_64-linux-gnu/sys/cdefs.h \
  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
  /usr/include/x86_64-linux-gnu/bits/long-double.h \
  /usr/include/x86_64-linux-gnu/gnu/stubs.h \
@@ -90,8 +91,9 @@ ps_epoll.o: /home/d/dpdk/patronus-stack/src/ps_epoll.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_log.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_dev.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pci_dev_feature_defs.h \
- /usr/include/assert.h /home/d/dpdk/patronus-stack/include/ps_rbtree.h \
- /home/d/dpdk/patronus-stack/include/ps_api.h \
+ /usr/include/assert.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_rbtree.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_api.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_interrupts.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal_interrupts.h \
@@ -245,13 +247,14 @@ ps_epoll.o: /home/d/dpdk/patronus-stack/src/ps_epoll.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_udp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_esp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_ethdev_core.h \
- /home/d/dpdk/patronus-stack/include/ps_link.h \
- /home/d/dpdk/patronus-stack/include/ps_udp.h /usr/include/arpa/inet.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_link.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_udp.h \
+ /usr/include/arpa/inet.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_malloc.h \
- /home/d/dpdk/patronus-stack/include/ps_arp.h \
- /home/d/dpdk/patronus-stack/include/ps_malloc.h \
- /home/d/dpdk/patronus-stack/include/ps_config.h \
- /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
- /home/d/dpdk/patronus-stack/include/ps_tcp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_malloc.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_tcp.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
- /home/d/dpdk/patronus-stack/include/ps_epoll.h
+ /home/d/dpdk/test/patronus-stack/include/ps_epoll.h

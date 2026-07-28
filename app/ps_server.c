@@ -154,7 +154,10 @@ int ps_epoll_entry(void* arg){
                 int connfd = events[i].data.fd;
                 char recv_buffer[1024] = {0};
                 int nrecv = recv(connfd, recv_buffer, 1024, 0);
-                printf("tcp entry recv: %s\n", recv_buffer);
+		if (nrecv > 0){
+		    printf("tcp entry recv: %s\n", recv_buffer);
+		}
+                // printf("tcp entry recv: %s\n", recv_buffer);
                 if (nrecv > 0){
                     send(connfd, recv_buffer, nrecv, 0);
                 } else if (nrecv == 0){
@@ -212,5 +215,5 @@ int ps_tcp_client(void* arg){
 }
 
 int ps_app(void* arg){
-    return ps_tcp_client(arg);
+    return ps_epoll_entry(arg);
 }

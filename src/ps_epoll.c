@@ -165,13 +165,15 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		}
 		
 		epi = RB_REMOVE(_epoll_rb_socket, &ep->rbr, epi);
+		
 		if (!epi) {
 			pthread_mutex_unlock(&ep->mtx);
 			return -1;
 		}
 
 		ep->rbcnt --;
-		free(epi);
+		printf("ps_epoll_ctl: delete %p\n", epi);
+		rte_free(epi);
 		
 		pthread_mutex_unlock(&ep->mtx);
 

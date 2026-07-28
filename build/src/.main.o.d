@@ -1,4 +1,5 @@
-main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
+main.o: /home/d/dpdk/test/patronus-stack/src/main.c \
+ /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_eal.h \
  /usr/lib/gcc/x86_64-linux-gnu/9/include/stdint.h /usr/include/stdint.h \
@@ -246,27 +247,28 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_kni.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_pci.h \
  /home/dpdk-stable-19.08.2//lib/librte_eal/linux/eal/include/rte_kni_common.h \
- /home/d/dpdk/patronus-stack/include/ps_arp.h \
- /home/d/dpdk/patronus-stack/include/ps_link.h \
- /home/d/dpdk/patronus-stack/include/ps_malloc.h \
- /home/d/dpdk/patronus-stack/include/ps_config.h \
- /home/d/dpdk/patronus-stack/include/ps_icmp.h \
- /home/d/dpdk/patronus-stack/include/ps_tool.h \
- /home/d/dpdk/patronus-stack/include/ps_timer.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_link.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_malloc.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_icmp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_tool.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_timer.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_timer.h \
- /home/d/dpdk/patronus-stack/include/ps_arp.h \
- /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
- /home/d/dpdk/patronus-stack/include/ps_udp.h \
- /home/d/dpdk/patronus-stack/include/ps_api.h \
- /home/d/dpdk/patronus-stack/include/ps_udp.h \
- /home/d/dpdk/patronus-stack/include/ps_tcp.h \
- /home/d/dpdk/patronus-stack/include/ps_epoll.h /usr/include/assert.h \
- /home/d/dpdk/patronus-stack/include/ps_rbtree.h \
- /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
- /home/d/dpdk/patronus-stack/include/ps_hook.h \
- /home/d/dpdk/patronus-stack/include/ps_tcp.h \
- /home/d/dpdk/patronus-stack/include/ps_config.h \
- /home/d/dpdk/patronus-stack/include/ps_dns.h /usr/include/netdb.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_arp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_api.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_udp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_tcp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_epoll.h \
+ /usr/include/assert.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_rbtree.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_ringbuffer.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_hook.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_tcp.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_dns.h /usr/include/netdb.h \
  /usr/include/rpc/netdb.h \
  /usr/include/x86_64-linux-gnu/bits/types/sigevent_t.h \
  /usr/include/x86_64-linux-gnu/bits/types/__sigval_t.h \

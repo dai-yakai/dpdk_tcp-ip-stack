@@ -1,7 +1,8 @@
-ps_malloc.o: /home/d/dpdk/patronus-stack/src/ps_malloc.c \
+ps_malloc.o: /home/d/dpdk/test/patronus-stack/src/ps_malloc.c \
  /usr/include/stdc-predef.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_config.h \
- /home/d/dpdk/patronus-stack/include/ps_malloc.h /usr/include/stdio.h \
+ /home/d/dpdk/test/patronus-stack/include/ps_malloc.h \
+ /usr/include/stdio.h \
  /usr/include/x86_64-linux-gnu/bits/libc-header-start.h \
  /usr/include/features.h /usr/include/x86_64-linux-gnu/sys/cdefs.h \
  /usr/include/x86_64-linux-gnu/bits/wordsize.h \
@@ -208,4 +209,4 @@ ps_malloc.o: /home/d/dpdk/patronus-stack/src/ps_malloc.c \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/generic/rte_byteorder.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_byteorder_64.h \
  /home/dpdk-stable-19.08.2//x86_64-native-linux-gcc/include/rte_mbuf_ptype.h \
- /home/d/dpdk/patronus-stack/include/ps_config.h
+ /home/d/dpdk/test/patronus-stack/include/ps_config.h
