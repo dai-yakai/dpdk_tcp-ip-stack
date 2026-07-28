@@ -264,4 +264,11 @@ main.o: /home/d/dpdk/patronus-stack/src/main.c /usr/include/stdc-predef.h \
  /home/d/dpdk/patronus-stack/include/ps_rbtree.h \
  /home/d/dpdk/patronus-stack/include/ps_ringbuffer.h \
  /home/d/dpdk/patronus-stack/include/ps_hook.h \
- /home/d/dpdk/patronus-stack/include/ps_tcp.h
+ /home/d/dpdk/patronus-stack/include/ps_tcp.h \
+ /home/d/dpdk/patronus-stack/include/ps_config.h \
+ /home/d/dpdk/patronus-stack/include/ps_dns.h /usr/include/netdb.h \
+ /usr/include/rpc/netdb.h \
+ /usr/include/x86_64-linux-gnu/bits/types/sigevent_t.h \
+ /usr/include/x86_64-linux-gnu/bits/types/__sigval_t.h \
+ /usr/include/x86_64-linux-gnu/bits/netdb.h /usr/include/ifaddrs.h \
+ /usr/include/malloc.h /usr/lib/gcc/x86_64-linux-gnu/9/include/stdbool.h

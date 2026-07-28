@@ -312,14 +312,16 @@ static int ps_tcp_send_recv_buffer(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr
 
 
 static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
+    (void)total_len;
+    
     if ((tcp_hdr->tcp_flags &
             (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG)) ==
             (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG)) {
         if (block->status == PS_STATUS_SYN_SENT){
             // reponse ACK pkt
             printf("handle syn ack\n");
-            uint8_t hdr_len = tcp_hdr->data_off >> 4;
-            int data_len = total_len - hdr_len * 4;
+            // uint8_t hdr_len = tcp_hdr->data_off >> 4;
+            // int data_len = total_len - hdr_len * 4;
             t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
             if (ack_fragment == NULL){
                 printf("ps_tcp_handle_status_established: rte_malloc error\n");
@@ -455,7 +457,7 @@ static int ps_tcp_handle_status_close_wait(t_ps_tcp_ctl_block* block, struct rte
 }
 
 static int ps_tcp_response_single_ack(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
-    uint8_t hdr_len = tcp_hdr->data_off >> 4;
+    // uint8_t hdr_len = tcp_hdr->data_off >> 4;
             
     t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
     if (ack_fragment == NULL){

@@ -202,7 +202,7 @@ int ps_tcp_client(void* arg){
 
     char buffer[1024] = {0};
     int nrecv = recv(sockfd, buffer, 1024, 0);
-    printf("client recv: %s\n", buffer);
+    printf("client recv[%d]: %s\n", nrecv, buffer);
 
     // printf("send successful! %d \n",sendbytes);
 

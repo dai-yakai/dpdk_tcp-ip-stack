@@ -100,6 +100,11 @@ int ps_udp_process(void* arg){
         return -1;
     }
 
+#if ENABLE_KNI_APP
+
+#endif
+
+
     struct s_ps_udp_offload* offload = rte_malloc("offload", sizeof(t_ps_offload), 0);
     if (offload == NULL){
         PS_PKTMBUF_FREE(udp_mbuf);

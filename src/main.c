@@ -16,6 +16,11 @@
 #include "ps_ringbuffer.h"
 #include "ps_hook.h"
 #include "ps_tcp.h"
+#include "ps_config.h"
+
+#if ENABLE_DNS
+#include "ps_dns.h"
+#endif
 
 #define ENABLE_SEND     1
 #define ENABLE_ARP      1
@@ -84,6 +89,49 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
     rte_eth_promiscuous_enable(gDpdkPortId);
 }
 
+#if ENABLE_KNI_APP
+struct rte_kni* global_kni = NULL;
+#endif
+
+
+#if ENABLE_KNI_APP
+static int ps_packet_process(void* arg){
+    struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    uint64_t prev_timer_tsc = rte_rdtsc();
+
+    while(1){
+        struct rte_mbuf* pkts[BURST_SIZE];
+        unsigned num_recv = rte_ring_mc_dequeue_burst(ring->in_ring, (void**)pkts, BURST_SIZE, NULL);
+        unsigned i = 0;
+        for (i = 0; i < num_recv; i++){
+            struct rte_ether_hdr* eth_hdr = rte_pktmbuf_mtod(pkts[i], struct rte_ether_hdr*);
+            if (eth_hdr->ether_type == rte_cpu_to_be_16(RTE_ETHER_TYPE_ARP)){
+                struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+                if (ipv4_hdr->next_proto_id == IPPROTO_TCP){
+                    ps_tcp_process(pkts[i]);
+                } else if (ipv4_hdr->next_proto_id == IPPROTO_UDP){
+                    ps_udp_process(pkts[i]);
+                } else {
+                    rte_kni_tx_burst(global_kni, pkts, num_recv);
+                    rte_kni_handle_request(global_kni);
+                }
+            } else {
+                rte_kni_tx_burst(global_kni, pkts, num_recv);
+                rte_kni_handle_request(global_kni);
+            }
+        }
+
+        uint64_t now = rte_rdtsc();
+        if (now - prev_timer_tsc >= TIMER_RESOLUTION_CYCLES) {
+            rte_timer_manage();
+            prev_timer_tsc = now;
+        }
+    }
+
+    return 0;
+}
+#else
 static int ps_packet_process(void* arg){
     struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
     t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
@@ -132,8 +180,8 @@ static int ps_packet_process(void* arg){
                         for (i = 0; i < table->count; i++){
                             // printf("mac: ");
                             // ps_print_mac(entry->mac);
-                            struct in_addr addr;
-                            addr.s_addr = entry->ip;
+                            // struct in_addr addr;
+                            // addr.s_addr = entry->ip;
                             // printf("ip: %s\n", inet_ntoa(addr));
                         }
                     } 
@@ -149,7 +197,20 @@ static int ps_packet_process(void* arg){
             struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(pkts[i], struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
             
             if (ipv4_hdr->next_proto_id == IPPROTO_UDP){
-                ps_udp_process(pkts[i]);
+                uint8_t ip_hdr_len = (ipv4_hdr->version_ihl & 0x0f) * 4;
+
+                struct rte_udp_hdr* udp_hdr =
+                    (struct rte_udp_hdr*)((uint8_t*)ipv4_hdr + ip_hdr_len);
+                
+
+#if ENABLE_DNS
+                if (ntohs(udp_hdr->dst_port) == 53){
+                    ps_dns_process(pkts[i]);
+                } else       
+#endif
+                {
+                    ps_udp_process(pkts[i]);
+                }
             }
             if (ipv4_hdr->next_proto_id == IPPROTO_TCP){
                 ps_tcp_process(pkts[i]);
@@ -185,9 +246,64 @@ static int ps_packet_process(void* arg){
     }
     return 0;
 }
+#endif
 
-#if ENABLE_UDP_APP
+#if ENABLE_KNI_APP
+#define MAX_PACKET_SIZE 4096
 
+// ifconfig veth0 up/down
+// static int ps_config_network_if(uint16_t port_id, uint8_t if_up);
+static int ps_config_network_if(uint16_t port_id, uint8_t if_up){
+    if (!rte_eth_dev_is_valid_port(port_id)){
+        printf("ps_config_network_if error\n");
+        return -EINVAL;
+    }
+
+    int ret = 0;
+    if (if_up){
+        rte_eth_dev_stop(port_id);
+        ret = rte_eth_dev_start(port_id);
+    } else{
+        rte_eth_dev_stop(port_id);
+    }
+
+    if (ret < 0){
+        printf("Failed to start port: %d\n", port_id);
+    }
+
+    return 0;
+}
+
+// static struct rte_kni* ps_alloc_kni(struct rte_mempool* pool);
+
+static struct rte_kni* ps_alloc_kni(struct rte_mempool* pool){
+    struct rte_kni* kni_handler = NULL;
+    struct rte_kni_conf conf;
+    memset(&conf, 0, sizeof(struct rte_kni_conf));
+
+    snprintf(conf.name, RTE_KNI_NAMESIZE, "veth%u", gDpdkPortId);
+    conf.group_id = gDpdkPortId;
+    conf.mbuf_size = MAX_PACKET_SIZE;
+
+    rte_eth_macaddr_get(gDpdkPortId, (struct rte_eth_addr*)&conf.mac_addr);
+    rte_eth_dev_get_mtu(gDpdkPortId, &conf.mtu);
+    // struct rte_kni_device_info dev_info;
+    // memset();
+
+    struct rte_kni_ops ops;
+    memset(&ops, 0, sizeof(struct rte_kni_ops));
+    ops.port_id = gDpdkPortId;
+    ops.config_network_if = ps_config_network_if;
+
+    kni_handler = rte_kni_alloc(pool, &conf, &ops);
+    if (kni_handler == NULL){
+        rte_exit(EXIT_FAILURE, "Failed to create kni for port: %d\n", gDpdkPortId);
+    }
+
+
+
+    return kni_handler;
+}
 
 #endif
 
@@ -204,13 +320,17 @@ int main(int argc, char* argv[]){
     }
 
     // init
-    ps_init_port(mbuf_pool);
+    
     rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
 
 #if ENABLE_KNI_APP
     if (-1 == rte_kni_init(gDpdkPortId)){
         rte_exit(EXIT_FAILURE, "init kni error\n");
     }
+    ps_init_port(mbuf_pool);
+    ps_alloc_kni(mbuf_pool);
+#else
+    ps_init_port(mbuf_pool);
     
 #endif
 
