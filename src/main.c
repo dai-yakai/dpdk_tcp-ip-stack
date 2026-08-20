@@ -50,6 +50,9 @@ uint16_t gDstPort;
 #endif
 
 
+// for keep-alive
+static uint64_t last_ka_tick = 0;
+
 static const struct rte_eth_conf port_conf_default = {
     .rxmode = {.max_rx_pkt_len = RTE_ETHER_MAX_LEN }
 };
@@ -243,6 +246,16 @@ static int ps_packet_process(void* arg){
 
         ps_tcp_out(mbuf_pool);
         ps_udp_out(mbuf_pool);
+
+
+        static uint64_t last_tcp_timer_tsc = 0;
+        uint64_t now_tsc = rte_get_timer_cycles();
+        uint64_t hz = rte_get_timer_hz();
+
+        if (now_tsc - last_tcp_timer_tsc >= hz / 100) {
+            ps_timer_manage(&tcp_timer_wheel);
+            last_tcp_timer_tsc = now_tsc;
+        }
     }
     return 0;
 }
@@ -307,7 +320,8 @@ static struct rte_kni* ps_alloc_kni(struct rte_mempool* pool){
 
 #endif
 
-
+extern t_ps_timer_wheel tcp_timer_wheel;
+extern struct rte_mempool *tcp_mbuf_pool;
 extern int ps_app(void* arg);
 int main(int argc, char* argv[]){
     if (rte_eal_init(argc, argv) < 0) {
@@ -319,8 +333,6 @@ int main(int argc, char* argv[]){
         rte_exit(EXIT_FAILURE, "Error with mbuf pool creation\n");
     }
 
-    // init
-    
     rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
 
 #if ENABLE_KNI_APP
@@ -333,6 +345,10 @@ int main(int argc, char* argv[]){
     ps_init_port(mbuf_pool);
     
 #endif
+
+    // init tcp timer
+    ps_timer_wheel_init(&tcp_timer_wheel);
+    tcp_mbuf_pool = mbuf_pool;
 
     // start timer
     rte_timer_subsystem_init();
@@ -405,6 +421,15 @@ int main(int argc, char* argv[]){
 			rte_timer_manage();
 			prev_tsc = cur_tsc;
 		}
+
+        // for keep-alive
+        // uint64_t now = rte_get_timer_cycles();
+        // uint64_t hz = rte_get_timer_hz();
+
+        // if (now - last_ka_tick >= hz / 100) { // 10ms 一次
+        //     ps_timer_manage(&tcp_timer_wheel);
+        //     last_ka_tick = now;
+        // }
     }
 
     return 0;

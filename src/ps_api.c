@@ -394,6 +394,36 @@ ssize_t ps_recv(int fd, void* buf, int len, int flags){
     return length;
 }
 
+static ssize_t ps_sendq(int fd, const void* buf, size_t len, int flags){
+    (void)flags;
+
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
+    if (block == NULL){
+        printf("ps_listen get block NULL\n");
+        return -1;
+    }
+    
+    uint32_t offset = 0;
+
+    while(offset < len){
+        uint32_t chunk = len - offset;
+        if (chunk > block->mss){
+            chunk = block->mss;
+        }
+
+        t_ps_tcp_fragment* frag = rte_malloc("sliding frag", sizeof(t_ps_tcp_fragment), 0);
+        if (frag == NULL){
+            printf("ps_sendq malloc frag error\n");
+            rte_exit(EXIT_FAILURE, "ps_sendq_malloc failed");
+        }
+        memset(frag, 0, sizeof(t_ps_tcp_fragment));
+
+
+
+
+    }
+}
+
 ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     (void)flags;
 
@@ -404,6 +434,7 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     }
 
     ssize_t length = 0;
+    
     
 
     if (block->proto == IPPROTO_TCP){

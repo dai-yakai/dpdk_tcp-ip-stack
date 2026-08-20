@@ -1,6 +1,9 @@
 #include "ps_tcp.h"
 
 t_ps_tcp_table* tcp_table_inst = NULL;
+t_ps_timer_wheel tcp_timer_wheel;
+struct rte_mempool* tcp_mbuf_pool = NULL;
+
 static uint32_t tcp_ring_id = 0;
 struct rte_timer time_wait_timer;
 
@@ -54,6 +57,268 @@ void ps_encode_tcp_pkt(uint8_t* msg,
     tcp_hdr->cksum = rte_ipv4_udptcp_cksum(ip_hdr, tcp_hdr);
 }
 
+
+// keep-alive interface
+// one tick = PS_WHEEL_TICK_MS(10ms)
+// static inline uint64_t ps_get_now_ms(void)
+// {
+//     return rte_get_timer_cycles() * 1000 / rte_get_timer_hz();
+// }
+
+// static inline uint64_t ps_get_now_tick(void)
+// {
+//     return ps_get_now_ms() / PS_WHEEL_TICK_MS;
+// }
+
+// static inline uint64_t ps_ms_to_tick(uint64_t ms)
+// {
+//     return (ms + PS_WHEEL_TICK_MS - 1) / PS_WHEEL_TICK_MS;
+// }
+
+// // registe event in time_wheel
+// static void ps_tcp_keep_alive_schedule(t_ps_tcp_ctl_block* tcb, uint64_t delay){
+//     // uint64_t now = rte_get_timer_cycles();
+
+//     printf("ps_tcp_keep_alive_schedule delay: %ld\n", delay);
+//     uint64_t now_tick = ps_get_now_tick();
+//     uint64_t expire_tick = now_tick + ps_ms_to_tick(delay);
+//     uint64_t slot = expire_tick % PS_WHEEL_SIZE;
+
+//     tcb->keep_alive_expire_tick = expire_tick;
+
+//     // t_ps_time_wheel_node* twheel_node = rte_malloc("timer wheel node", sizeof(t_ps_time_wheel_node), 0);
+//     // if (twheel_node == NULL){
+//     //     rte_exit(EXIT_FAILURE, "rte_malloc error: twheel_node malloc failed\n");
+//     // }
+//     // memset(twheel_node, 0, sizeof(t_ps_time_wheel_node));
+
+//     t_ps_time_wheel_node* twheel_node = &(tcb->keep_alive_timer_node);
+//     // twheel_node->tcb = tcb;
+//     t_ps_time_wheel* t_wheel = ps_get_time_wheel_instance();
+//     twheel_node->next_node = t_wheel->time_wheel[slot];
+//     t_wheel->time_wheel[slot] = twheel_node;
+// }
+
+
+static int ps_tcp_send_keep_alive_pkt(struct rte_mempool* pool, t_ps_tcp_ctl_block* block){
+    if (block->status != PS_STATUS_ESTABLISHED) {
+        return -1;
+    }
+
+    uint8_t* dstmac = ps_ip_get_mac(block->sip);
+    if (dstmac == NULL) {
+        struct rte_mbuf* arp_buf = ps_send_arp_broadcase(
+            pool,
+            RTE_ARP_OP_REQUEST,
+            gSrcMac,
+            block->dip,
+            block->sip
+        );
+
+        if (arp_buf != NULL) {
+            t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+            rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
+        }
+
+        return -1;
+    }
+
+    if (memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0) {
+        return -1;
+    }
+
+    t_ps_tcp_fragment* fragment = rte_malloc("ps tcp keepalive fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (fragment == NULL) {
+        return -1;
+    }
+    memset(fragment, 0, sizeof(t_ps_tcp_fragment));
+
+    fragment->src_port = block->dport;
+    fragment->dst_port = block->sport;
+
+    fragment->sent_seq = block->send_seq_num - 1;
+    fragment->recv_ack = block->recv_ack_num;
+
+    fragment->tcp_flags = RTE_TCP_ACK_FLAG;
+    fragment->rx_win = PS_TCP_INIT_WINDOW;
+    fragment->data_off = 0x50;
+    fragment->option_len = 0;
+    fragment->data = NULL;
+    fragment->data_len = 0;
+    fragment->tcp_urp = 0;
+
+    struct rte_mbuf* tcp_buf = ps_send_tcp(
+        pool,
+        block->dip,
+        gSrcMac,
+        block->sip,
+        dstmac,
+        fragment
+    );
+
+    rte_free(fragment);
+
+    if (tcp_buf == NULL) {
+        return -1;
+    }
+
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    int ret = rte_ring_mp_enqueue_burst(
+        ring->out_ring,
+        (void**)&tcp_buf,
+        1,
+        NULL
+    );
+
+    if (ret <= 0) {
+        rte_pktmbuf_free(tcp_buf);
+        return -1;
+    }
+
+    return 0;
+}
+
+static void ps_tcp_keepalive_timeout(void *arg){
+    t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
+
+    // printf("[KA_CB_ENTER] block=%p status=%d probes=%u now=%lu expires=%lu active=%d\n",
+    //     block,
+    //     block->status,
+    //     block->keep_alive_probes,
+    //     ps_timer_now_tick(),
+    //     block->keep_alive_timer.expires,
+    //     block->keep_alive_timer.active);
+
+    if (block->status != PS_STATUS_ESTABLISHED) {
+        return;
+    }
+
+    // If sending keep-alive and retransmit simultaneously
+    if (block->retransmit_fragment != NULL) {
+        ps_timer_mod(&tcp_timer_wheel, &block->keep_alive_timer, PS_TCP_KEEPALIVE_IDLE_MS);
+        return;
+    }
+
+
+    if (block->keep_alive_probes >= PS_TCP_KEEPALIVE_MAX_PROBES) {
+        block->status = PS_STATUS_CLOSED;
+        return;
+    }
+
+    ps_tcp_send_keep_alive_pkt(tcp_mbuf_pool, block);
+    block->keep_alive_probes++;
+
+    ps_timer_mod(&tcp_timer_wheel, &block->keep_alive_timer, PS_TCP_KEEPALIVE_INTERVAL_MS);
+}
+
+
+static void ps_tcp_retransmit_timeout(void* arg){
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)arg;
+
+    if (block->retransmit_fragment == NULL) {
+        return;
+    }
+
+    if (block->status == PS_STATUS_CLOSED) {
+        ps_tcp_fragment_free(block->retransmit_fragment);
+        block->retransmit_fragment = NULL;
+        return;
+    }
+
+    if (block->retransmit_count >= PS_TCP_RETRANSMIT_MAX) {
+        printf("tcp retransmit max reached, close connection\n");
+        block->status = PS_STATUS_CLOSED;
+        return;
+    }
+
+    uint8_t* dstmac = ps_ip_get_mac(block->sip);
+    if (dstmac == NULL || memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0) {
+        ps_timer_mod(&tcp_timer_wheel,
+            &block->retransmit_timer,
+            block->rto_ms);
+        return;
+    }
+
+    struct rte_mbuf* tcp_buf = ps_send_tcp(tcp_mbuf_pool,
+        block->dip,
+        gSrcMac,
+        block->sip,
+        dstmac,
+        block->retransmit_fragment);
+
+    if (tcp_buf != NULL) {
+        t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+        int ret = rte_ring_mp_enqueue_burst(
+            ring->out_ring,
+            (void**)&tcp_buf,
+            1,
+            NULL
+        );
+
+        if (ret <= 0) {
+            rte_pktmbuf_free(tcp_buf);
+        }
+    }
+
+    block->retransmit_count++;
+
+    if (block->rto_ms < PS_TCP_RTO_MAX_MS / 2) {
+        block->rto_ms *= 2;
+    } else {
+        block->rto_ms = PS_TCP_RTO_MAX_MS;
+    }
+
+    ps_timer_mod(&tcp_timer_wheel,
+        &block->retransmit_timer,
+        block->rto_ms);
+}
+
+// // deal with expired event in time_wheel
+// void ps_tcp_keep_alive(struct rte_mempool* pool){
+//     uint64_t now = ps_get_now_tick();
+//     uint64_t slot = now % PS_WHEEL_SIZE;
+
+//     t_ps_time_wheel* t_wheel = ps_get_time_wheel_instance();
+//     t_ps_time_wheel_node* wnode = t_wheel->time_wheel[slot];
+//     t_wheel->time_wheel[slot] = NULL;
+
+//     // deal with expire connection
+//     while(wnode != NULL){
+//         t_ps_time_wheel_node* next_wnode = wnode->next_node;
+//         t_ps_tcp_ctl_block* block = wnode->tcb;
+
+//         if (block->status != PS_STATUS_ESTABLISHED){
+//             rte_free(wnode);
+//             wnode = next_wnode;
+//             continue;
+//         }
+
+//         if (block->keep_alive_expire_tick > now) {
+//             uint64_t delay_ms =
+//                 (block->keep_alive_expire_tick - now) * PS_WHEEL_TICK_MS;
+//             ps_tcp_keep_alive_schedule(block, delay_ms);
+//             rte_free(wnode);
+//             wnode = next_wnode;
+//             continue;
+//         }
+
+//         if (block->keep_alive_probes >= PS_TCP_KEEP_ALIVE_MAX_PROBES){
+//             block->status = PS_STATUS_CLOSED;
+//             rte_free(wnode);
+//             wnode = next_wnode;
+//             continue;
+//         }
+
+//         ps_tcp_keep_alive_schedule(block, PS_TCP_KEEPALIVE_INTERVAL_SEC * 1000);
+//         ps_tcp_send_keep_alive_pkt(pool, block);
+//         block->keep_alive_probes++;
+
+//         rte_free(wnode);
+//         wnode = next_wnode;
+//     }
+// }
+
+
 // 
 struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
     uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
@@ -87,6 +352,88 @@ struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
 }
 
 
+// deep copy for tcp fragment
+static t_ps_tcp_fragment* t_ps_tcp_copy_fragment(t_ps_tcp_fragment* raw_fragment){
+    t_ps_tcp_fragment* new_fragment = rte_malloc("new fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (new_fragment == NULL){
+        printf("rte_malloc new fragment in `t_ps_tcp_copy_fragment` error\n");
+        rte_exit(EXIT_FAILURE, "rte_malloc failed\n");
+    }
+
+    rte_memcpy(new_fragment, raw_fragment, sizeof(t_ps_tcp_fragment));
+    if (raw_fragment->data_len > 0){
+        new_fragment->data = rte_malloc("tcp retrans data", raw_fragment->data_len, 0);
+        if (new_fragment->data == NULL) {
+            rte_free(new_fragment);
+            return NULL;
+        }
+        rte_memcpy(new_fragment->data, raw_fragment->data, raw_fragment->data_len);
+        new_fragment->data_len = raw_fragment->data_len;
+    }else{
+        new_fragment->data = NULL;
+        new_fragment->data_len = 0;
+    }
+
+    return new_fragment;
+}
+
+// free tcp fragment
+static void ps_tcp_fragment_free(t_ps_tcp_fragment* fragment){
+    if (fragment == NULL) {
+        return;
+    }
+
+    if (fragment->data != NULL) {
+        rte_free(fragment->data);
+    }
+
+    rte_free(fragment);
+}
+
+
+static uint32_t ps_tcp_fragment_seq_len(t_ps_tcp_fragment* fragment){
+    uint32_t len = fragment->data_len;
+
+    if (fragment->tcp_flags & RTE_TCP_SYN_FLAG) {
+        len++;
+    }
+
+    if (fragment->tcp_flags & RTE_TCP_FIN_FLAG) {
+        len++;
+    }
+
+    return len;
+}
+
+static void ps_tcp_retransmit_track(t_ps_tcp_ctl_block* block, t_ps_tcp_fragment* fragment){
+    // Exclude keep-alive 
+    if (fragment->data_len == 0 &&
+        fragment->tcp_flags == RTE_TCP_ACK_FLAG &&
+        fragment->sent_seq == block->send_seq_num - 1) {
+        return;
+    }
+    
+    uint32_t seq_len = ps_tcp_fragment_seq_len(fragment);
+    if (seq_len == 0) {
+        return;
+    }
+
+    ps_tcp_fragment_free(block->retransmit_fragment);
+
+    block->retransmit_fragment = t_ps_tcp_copy_fragment(fragment);
+    if (block->retransmit_fragment == NULL) {
+        return;
+    }
+
+    block->retransmit_seq = fragment->sent_seq;
+    block->retransmit_end_seq = fragment->sent_seq + seq_len;
+
+    block->rto_ms = PS_TCP_RTO_INIT_MS;
+    block->retransmit_count = 0;
+
+    ps_timer_mod(&tcp_timer_wheel, &block->retransmit_timer, block->rto_ms);
+}
+
 // tcp ctrl block operation
 static t_ps_tcp_ctl_block* ps_search_ctrl_block(uint32_t sip, uint16_t sport,
         uint32_t dip, uint16_t dport){
@@ -118,6 +465,14 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     if (tcp_block == NULL)  return NULL;
     memset(tcp_block, 0, sizeof(t_ps_tcp_ctl_block));
 
+    // init keep-alive timer
+    ps_timer_node_init(&tcp_block->keep_alive_timer, ps_tcp_keepalive_timeout, tcp_block);
+    // init retransmit timer
+    ps_timer_node_init(&tcp_block->retransmit_timer, ps_tcp_retransmit_timeout, tcp_block);
+    tcp_block->retransmit_fragment = NULL;
+    tcp_block->retransmit_count = 0;
+    tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
+
     tcp_block->sip = sip;
     tcp_block->dip = dip;
     tcp_block->dport = dport;
@@ -144,6 +499,12 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     }
     uint32_t time_seed = time(NULL);
     tcp_block->send_seq_num = rand_r(&time_seed) % PS_TCP_MAX_SEQ;
+    tcp_block->snd_nxt = tcp_block->send_seq_num;
+    tcp_block->snd_una = tcp_block->send_seq_num;
+    tcp_block->snd_wnd = PS_TCP_INIT_WINDOW;
+    tcp_block->rcv_nxt = 0;
+    tcp_block->rcv_wnd = PS_TCP_INIT_WINDOW;
+    
     rte_memcpy(tcp_block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
 
     pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
@@ -162,8 +523,6 @@ static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp
     if (tcp_hdr->tcp_flags == RTE_TCP_SYN_FLAG){
         if (block->status == PS_STATUS_LISTEN){
             t_ps_tcp_ctl_block* n_block = ps_create_ctrl_block(ip_hdr->src_addr, tcp_hdr->src_port, ip_hdr->dst_addr, tcp_hdr->dst_port);
-            // t_ps_tcp_table* table = ps_get_tcp_table_instance();
-            // LL_ADD(table->tcp_block_link, n_block);
             n_block->status = PS_STATUS_SYN_RCVD;
 
             // response ACK/SYN packet
@@ -201,7 +560,28 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
             if (ack_seq_num != block->send_seq_num + 1){
                 printf("send error\n");
             }
+
+            ps_timer_del(&tcp_timer_wheel, &block->retransmit_timer);
+            ps_tcp_fragment_free(block->retransmit_fragment);
+            block->retransmit_fragment = NULL;
+
+            // init for sliding window
+            block->send_seq_num = ack_seq_num;
+            block->recv_ack_num = ntohl(tcp_hdr->sent_seq);
+            block->snd_una = ntohl(tcp_hdr->recv_ack);
+            block->snd_nxt = ntohl(tcp_hdr->recv_ack);
+            block->rcv_nxt = ntohl(tcp_hdr->sent_seq);
+            block->mss = PS_TCP_MSS;
+            block->cwnd = block->mss;
+            block->ssthresh = 65535;
+            block->dup_ack_count = 0;
+
             block->status = PS_STATUS_ESTABLISHED;
+
+            block->keep_alive_probes = 0;
+            ps_timer_mod(&tcp_timer_wheel,
+                &block->keep_alive_timer,
+                PS_TCP_KEEPALIVE_IDLE_MS);
 
             t_ps_tcp_ctl_block* listen_block = ps_search_ctrl_block(0,0,0,block->dport);
             if (listen_block == NULL){
@@ -420,7 +800,21 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
 #endif
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
+        uint32_t ack = ntohl(tcp_hdr->recv_ack);
 
+        if (block->retransmit_fragment != NULL &&
+            ack >= block->retransmit_end_seq) {
+
+            ps_timer_del(&tcp_timer_wheel, &block->retransmit_timer);
+
+            ps_tcp_fragment_free(block->retransmit_fragment);
+            block->retransmit_fragment = NULL;
+
+            block->retransmit_count = 0;
+            block->rto_ms = PS_TCP_RTO_INIT_MS;
+        }
+
+        block->send_seq_num = ntohl(tcp_hdr->recv_ack);
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
         // send pkt to application layer
@@ -643,8 +1037,6 @@ int ps_tcp_process(void* arg){
     
     t_ps_tcp_ctl_block* ctrl_block = ps_search_ctrl_block(ipv4_hdr->src_addr, tcp_hdr->src_port, ipv4_hdr->dst_addr, tcp_hdr->dst_port);
     if (ctrl_block == NULL){
-        // ctrl_block = ps_create_ctrl_block(ipv4_hdr->src_addr, tcp_hdr->src_port, ipv4_hdr->dst_addr, tcp_hdr->dst_port);
-        // if (ctrl_block == NULL) return -1;
         return -2;
     }
 
@@ -677,6 +1069,12 @@ int ps_tcp_process(void* arg){
 
         case PS_STATUS_ESTABLISHED: // server and client
         {
+            // update keep-alive param
+            if (tcp_hdr->data_off > 0){
+                ctrl_block->keep_alive_probes = 0;
+                ps_timer_mod(&tcp_timer_wheel, &ctrl_block->keep_alive_timer, PS_TCP_KEEPALIVE_IDLE_MS);
+            }
+
             uint32_t ip_hdr_len = 20;
             int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
             ps_tcp_handle_status_established(ctrl_block, tcp_hdr, total_len);
@@ -751,8 +1149,13 @@ int ps_tcp_out(struct rte_mempool* mbuf_pool){
                 tcp_block->dip, gSrcMac, tcp_block->sip, dstmac, fragment);
         
                 t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-                rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&tcp_buf, 1, NULL);
-            
+                int ret = rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&tcp_buf, 1, NULL);
+                if (ret > 0) {
+                    ps_tcp_retransmit_track(tcp_block, fragment);
+                } else {
+                    rte_pktmbuf_free(tcp_buf);
+                }
+
                 if (fragment->data != NULL){
                     rte_free(fragment->data);
                 }

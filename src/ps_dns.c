@@ -75,10 +75,10 @@ bool get_TXT_Record(const char **addr, const char domain_name[])
 void print_hex(uint8_t *buf, size_t len)
 {
   size_t i;
-  printf("%zu bytes:\n", len);
+  //printf("%zu bytes:\n", len);
   for (i = 0; i < len; i += 1)
     printf("%02x ", buf[i]);
-  printf("\n");
+  //printf("\n");
 }
 
 void print_resource_record(struct ResourceRecord *rr)
@@ -145,9 +145,9 @@ void print_message(struct Message *msg)
     q = q->next;
   }
 
-  print_resource_record(msg->answers);
-  print_resource_record(msg->authorities);
-  print_resource_record(msg->additionals);
+  //print_resource_record(msg->answers);
+  //print_resource_record(msg->authorities);
+  //print_resource_record(msg->additionals);
 
   printf("}\n");
 }
@@ -368,7 +368,7 @@ void resolve_query(struct Message *msg)
     rr->class = q->qClass;
     rr->ttl = 60*60; // in seconds; 0 means no caching
 
-    printf("Query for '%s'\n", q->qName);
+    // printf("Query for '%s'\n", q->qName);
 
     // We only can only answer two question types so far
     // and the answer (resource records) will be all put
