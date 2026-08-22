@@ -7,99 +7,11 @@ struct rte_mempool* tcp_mbuf_pool = NULL;
 static uint32_t tcp_ring_id = 0;
 struct rte_timer time_wait_timer;
 
-void ps_encode_tcp_pkt(uint8_t* msg, 
-    uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
-    t_ps_tcp_fragment* fragment){
 
-    // eth_hdr
-    struct rte_ether_hdr* eth_hdr = (struct rte_ether_hdr*)msg;
-    rte_memcpy(eth_hdr->d_addr.addr_bytes, dmac, RTE_ETHER_ADDR_LEN);
-    rte_memcpy(eth_hdr->s_addr.addr_bytes, smac, RTE_ETHER_ADDR_LEN);
-    eth_hdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
-    
-    uint16_t tcp_len =
-        sizeof(struct rte_tcp_hdr) +
-        fragment->option_len * sizeof(uint32_t) +
-        fragment->data_len;
-
-    // ip_hdr
-    struct rte_ipv4_hdr* ip_hdr = (struct rte_ipv4_hdr*)(msg + sizeof(struct rte_ether_hdr));
-    ip_hdr->dst_addr = dip;
-    ip_hdr->src_addr = sip;
-    ip_hdr->version_ihl = 0x45;
-    ip_hdr->type_of_service = 0;
-    ip_hdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + tcp_len);
-    ip_hdr->packet_id = 0;
-    ip_hdr->fragment_offset = 0;
-    ip_hdr->time_to_live = 225;
-    ip_hdr->next_proto_id = IPPROTO_TCP;
-
-    ip_hdr->hdr_checksum = 0;
-    ip_hdr->hdr_checksum = rte_ipv4_cksum(ip_hdr);
-    
-    // tcp_hdr
-    struct rte_tcp_hdr* tcp_hdr = (struct rte_tcp_hdr*)(msg + sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr));
-    tcp_hdr->src_port = fragment->src_port;
-    tcp_hdr->dst_port = fragment->dst_port;
-    tcp_hdr->sent_seq = htonl(fragment->sent_seq);
-    tcp_hdr->recv_ack = htonl(fragment->recv_ack);
-    tcp_hdr->rx_win = htons(fragment->rx_win);
-    tcp_hdr->tcp_flags = fragment->tcp_flags;
-    tcp_hdr->data_off = fragment->data_off;
-    tcp_hdr->tcp_urp = fragment->tcp_urp;
-
-    if (fragment->data != NULL){
-        uint16_t tcp_hdr_len = sizeof(struct rte_tcp_hdr) + fragment->option_len * sizeof(uint32_t);
-        rte_memcpy((uint8_t *)tcp_hdr + tcp_hdr_len, fragment->data, fragment->data_len);
-    }
-    
-    tcp_hdr->cksum = 0;
-    tcp_hdr->cksum = rte_ipv4_udptcp_cksum(ip_hdr, tcp_hdr);
-}
-
-
-// keep-alive interface
-// one tick = PS_WHEEL_TICK_MS(10ms)
-// static inline uint64_t ps_get_now_ms(void)
-// {
-//     return rte_get_timer_cycles() * 1000 / rte_get_timer_hz();
-// }
-
-// static inline uint64_t ps_get_now_tick(void)
-// {
-//     return ps_get_now_ms() / PS_WHEEL_TICK_MS;
-// }
-
-// static inline uint64_t ps_ms_to_tick(uint64_t ms)
-// {
-//     return (ms + PS_WHEEL_TICK_MS - 1) / PS_WHEEL_TICK_MS;
-// }
-
-// // registe event in time_wheel
-// static void ps_tcp_keep_alive_schedule(t_ps_tcp_ctl_block* tcb, uint64_t delay){
-//     // uint64_t now = rte_get_timer_cycles();
-
-//     printf("ps_tcp_keep_alive_schedule delay: %ld\n", delay);
-//     uint64_t now_tick = ps_get_now_tick();
-//     uint64_t expire_tick = now_tick + ps_ms_to_tick(delay);
-//     uint64_t slot = expire_tick % PS_WHEEL_SIZE;
-
-//     tcb->keep_alive_expire_tick = expire_tick;
-
-//     // t_ps_time_wheel_node* twheel_node = rte_malloc("timer wheel node", sizeof(t_ps_time_wheel_node), 0);
-//     // if (twheel_node == NULL){
-//     //     rte_exit(EXIT_FAILURE, "rte_malloc error: twheel_node malloc failed\n");
-//     // }
-//     // memset(twheel_node, 0, sizeof(t_ps_time_wheel_node));
-
-//     t_ps_time_wheel_node* twheel_node = &(tcb->keep_alive_timer_node);
-//     // twheel_node->tcb = tcb;
-//     t_ps_time_wheel* t_wheel = ps_get_time_wheel_instance();
-//     twheel_node->next_node = t_wheel->time_wheel[slot];
-//     t_wheel->time_wheel[slot] = twheel_node;
-// }
-
-
+//////////////////////////////////////////////////////////////////////
+/*
+    * timeout callback function for tcp stack
+*/ 
 static int ps_tcp_send_keep_alive_pkt(struct rte_mempool* pool, t_ps_tcp_ctl_block* block){
     if (block->status != PS_STATUS_ESTABLISHED) {
         return -1;
@@ -178,16 +90,9 @@ static int ps_tcp_send_keep_alive_pkt(struct rte_mempool* pool, t_ps_tcp_ctl_blo
     return 0;
 }
 
-static void ps_tcp_keepalive_timeout(void *arg){
-    t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
 
-    // printf("[KA_CB_ENTER] block=%p status=%d probes=%u now=%lu expires=%lu active=%d\n",
-    //     block,
-    //     block->status,
-    //     block->keep_alive_probes,
-    //     ps_timer_now_tick(),
-    //     block->keep_alive_timer.expires,
-    //     block->keep_alive_timer.active);
+void ps_tcp_keepalive_timeout(void *arg){
+    t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
 
     if (block->status != PS_STATUS_ESTABLISHED) {
         return;
@@ -212,55 +117,61 @@ static void ps_tcp_keepalive_timeout(void *arg){
 }
 
 
-static void ps_tcp_retransmit_timeout(void* arg){
-    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)arg;
-
-    if (block->retransmit_fragment == NULL) {
-        return;
+// retransmit the head of rtxq
+static int ps_tcp_retransmit_rtxq_head(t_ps_tcp_ctl_block *block){
+    if (block->recvq_head == NULL) {
+        return -1;
     }
 
-    if (block->status == PS_STATUS_CLOSED) {
-        ps_tcp_fragment_free(block->retransmit_fragment);
-        block->retransmit_fragment = NULL;
-        return;
+    t_ps_tcp_fragment *fragment = block->recvq_head->frag;
+
+    uint8_t *dstmac = ps_ip_get_mac(block->sip);
+    if (dstmac == NULL ||
+        memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0) {
+        return -1;
     }
 
-    if (block->retransmit_count >= PS_TCP_RETRANSMIT_MAX) {
-        printf("tcp retransmit max reached, close connection\n");
-        block->status = PS_STATUS_CLOSED;
-        return;
-    }
-
-    uint8_t* dstmac = ps_ip_get_mac(block->sip);
-    if (dstmac == NULL || memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0) {
-        ps_timer_mod(&tcp_timer_wheel,
-            &block->retransmit_timer,
-            block->rto_ms);
-        return;
-    }
-
-    struct rte_mbuf* tcp_buf = ps_send_tcp(tcp_mbuf_pool,
+    struct rte_mbuf *tcp_buf = ps_send_tcp(tcp_mbuf_pool,
         block->dip,
         gSrcMac,
         block->sip,
         dstmac,
-        block->retransmit_fragment);
+        fragment);
 
-    if (tcp_buf != NULL) {
-        t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-        int ret = rte_ring_mp_enqueue_burst(
-            ring->out_ring,
-            (void**)&tcp_buf,
-            1,
-            NULL
-        );
-
-        if (ret <= 0) {
-            rte_pktmbuf_free(tcp_buf);
-        }
+    if (tcp_buf == NULL) {
+        return -1;
     }
 
-    block->retransmit_count++;
+    t_ps_inout_ringbuffer *ring = ps_get_inout_ringbuffer();
+    int ret = rte_ring_mp_enqueue_burst(
+        ring->out_ring,
+        (void **)&tcp_buf,
+        1,
+        NULL
+    );
+
+    if (ret <= 0) {
+        rte_pktmbuf_free(tcp_buf);
+        return -1;
+    }
+
+    return 0;
+}
+
+void ps_tcp_retransmit_timeout(void* arg){
+    t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
+    if (block->recvq_head == NULL)          return;
+    if (block->status == PS_STATUS_CLOSED)  return;
+    if (block->retransmit_count > PS_TCP_RETRANSMIT_MAX){
+        block->status = PS_STATUS_CLOSED;
+        return;
+    }
+
+    ps_tcp_congestion_control(block, PS_TCP_CC_TIMEOUT);
+
+    if (ps_tcp_retransmit_rtxq_head(block) == 0) {
+        block->retransmit_count++;
+    }
 
     if (block->rto_ms < PS_TCP_RTO_MAX_MS / 2) {
         block->rto_ms *= 2;
@@ -273,51 +184,450 @@ static void ps_tcp_retransmit_timeout(void* arg){
         block->rto_ms);
 }
 
-// // deal with expired event in time_wheel
-// void ps_tcp_keep_alive(struct rte_mempool* pool){
-//     uint64_t now = ps_get_now_tick();
-//     uint64_t slot = now % PS_WHEEL_SIZE;
+void ps_tcp_time_wait_timeout(void* arg){
+    t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
+    block->status = PS_STATUS_CLOSED;
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    LL_DELETE(table->tcp_block_link, block);
 
-//     t_ps_time_wheel* t_wheel = ps_get_time_wheel_instance();
-//     t_ps_time_wheel_node* wnode = t_wheel->time_wheel[slot];
-//     t_wheel->time_wheel[slot] = NULL;
+    rte_ring_free(block->send_buffer);
+    rte_ring_free(block->recv_buffer);
+    rte_free(block);
 
-//     // deal with expire connection
-//     while(wnode != NULL){
-//         t_ps_time_wheel_node* next_wnode = wnode->next_node;
-//         t_ps_tcp_ctl_block* block = wnode->tcb;
+    printf("time wait cb success\n");
+}
 
-//         if (block->status != PS_STATUS_ESTABLISHED){
-//             rte_free(wnode);
-//             wnode = next_wnode;
-//             continue;
-//         }
 
-//         if (block->keep_alive_expire_tick > now) {
-//             uint64_t delay_ms =
-//                 (block->keep_alive_expire_tick - now) * PS_WHEEL_TICK_MS;
-//             ps_tcp_keep_alive_schedule(block, delay_ms);
-//             rte_free(wnode);
-//             wnode = next_wnode;
-//             continue;
-//         }
+static void ps_tcp_send_persist_probe(t_ps_tcp_ctl_block* block){
+    t_ps_tcp_fragment *probe = rte_malloc("persist probe", sizeof(t_ps_tcp_fragment), 0);
+    if (probe == NULL) {
+        rte_exit(EXIT_FAILURE, "rte_malloc persist node error in ps_tcp_send_persist_probe\n");
+        return;
+    }
+    memset(probe, 0, sizeof(*probe));
 
-//         if (block->keep_alive_probes >= PS_TCP_KEEP_ALIVE_MAX_PROBES){
-//             block->status = PS_STATUS_CLOSED;
-//             rte_free(wnode);
-//             wnode = next_wnode;
-//             continue;
-//         }
+    probe->src_port = block->dport;
+    probe->dst_port = block->sport;
 
-//         ps_tcp_keep_alive_schedule(block, PS_TCP_KEEPALIVE_INTERVAL_SEC * 1000);
-//         ps_tcp_send_keep_alive_pkt(pool, block);
-//         block->keep_alive_probes++;
+    probe->sent_seq = block->snd_una;
+    probe->recv_ack = block->rcv_nxt;
 
-//         rte_free(wnode);
-//         wnode = next_wnode;
-//     }
-// }
+    probe->tcp_flags = RTE_TCP_ACK_FLAG | RTE_TCP_PSH_FLAG;
+    probe->rx_win = block->rcv_wnd;
+    probe->data_off = 0x50;
 
+    probe->data = rte_malloc("persist probe data", 1, 0);
+    if (probe->data == NULL) {
+        rte_free(probe);
+        rte_exit(EXIT_FAILURE, "rte_malloc persist node error in ps_tcp_send_persist_probe\n");
+        return;
+    }
+
+    probe->data[0] = 0;
+    probe->data_len = 1;
+    probe->is_persist_probe = 1;
+
+    rte_ring_mp_enqueue(block->send_buffer, probe);
+}
+
+void ps_tcp_persist_timeout(void* arg){
+    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block *)arg;
+
+    if (block->status != PS_STATUS_ESTABLISHED && block->status != PS_STATUS_CLOSE_WAIT) {
+        block->persist_active = 0;
+        return;
+    }
+
+    if (block->snd_wnd > 0){
+        block->persist_active = 0;
+        ps_timer_del(&tcp_timer_wheel, &block->persist_timer);
+        return;
+    }
+
+    ps_tcp_send_persist_probe(block);
+    block->persist_probe_count++;
+
+    if (block->persist_rto_ms < PS_TCP_PERSIST_MAX_MS / 2) {
+        block->persist_rto_ms *= 2;
+    } else {
+        block->persist_rto_ms = PS_TCP_PERSIST_MAX_MS;
+    }
+
+    ps_timer_mod(&tcp_timer_wheel, &block->persist_timer, block->persist_rto_ms);
+}
+
+/*****
+ * 
+ * TOOL function
+ * 
+ * 
+ */
+
+// return the len of seq consumed by a fragment
+static uint32_t ps_tcp_fragment_seq_len(t_ps_tcp_fragment* fragment){
+    uint32_t len = fragment->data_len;
+    if (fragment->tcp_flags & RTE_TCP_SYN_FLAG) len++;
+    if (fragment->tcp_flags & RTE_TCP_FIN_FLAG) len++;
+
+    return len;
+}
+
+static uint32_t ps_tcp_tcp_hdr_seq_len(struct rte_tcp_hdr* tcp_hdr, uint32_t total_len){
+    uint8_t hdr_len = tcp_hdr->data_off >> 4;
+    int data_len = total_len - hdr_len * 4;
+
+    uint32_t len = data_len;
+    if (tcp_hdr->tcp_flags & RTE_TCP_SYN_FLAG)  len++;
+    if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG)  len++;
+
+    return len;
+}
+
+// recv buffer to application layer
+static int ps_tcp_send_recv_buffer(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
+    uint8_t hdr_len = tcp_hdr->data_off >> 4;
+    int data_len = total_len - hdr_len * 4;
+    
+    t_ps_tcp_fragment* rfragment = rte_malloc("ps tcp recv fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (rfragment == NULL){
+        printf("ps_tcp_handle_status_established: rte_malloc error\n");
+        return -1;
+    }
+    memset(rfragment, 0, sizeof(t_ps_tcp_fragment));
+
+    rfragment->dst_port = ntohs(tcp_hdr->dst_port);
+    rfragment->src_port = ntohs(tcp_hdr->src_port);
+    
+
+    if (data_len > 0){
+        uint8_t* data = (uint8_t*)tcp_hdr + hdr_len * 4;
+        rfragment->data =rte_malloc("rfragment data", data_len + 1, 0);
+        if (rfragment->data == NULL){
+            rte_free(rfragment);
+            printf("ps_tcp_handle_status_established: rte_malloc rfragment error\n");
+            return -1;
+        }
+        memset(rfragment->data, 0, data_len + 1);
+        rte_memcpy(rfragment->data, data, data_len);
+        rfragment->data_len = data_len;
+
+        // printf("tcp recv: %s\n", data);
+    } else if (data_len == 0){
+        rfragment->data_len = 0;
+        rfragment->data = NULL;
+    }
+
+    pthread_mutex_lock(&block->mutex);
+    int ret = rte_ring_mp_enqueue(block->recv_buffer, (void*)rfragment);
+    if (ret == 0){
+        pthread_cond_signal(&block->cond);
+    }
+    pthread_mutex_unlock(&block->mutex);
+    return 0;
+}
+
+void ps_encode_tcp_pkt(uint8_t* msg, 
+    uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
+    t_ps_tcp_fragment* fragment){
+
+    // eth_hdr
+    struct rte_ether_hdr* eth_hdr = (struct rte_ether_hdr*)msg;
+    rte_memcpy(eth_hdr->d_addr.addr_bytes, dmac, RTE_ETHER_ADDR_LEN);
+    rte_memcpy(eth_hdr->s_addr.addr_bytes, smac, RTE_ETHER_ADDR_LEN);
+    eth_hdr->ether_type = htons(RTE_ETHER_TYPE_IPV4);
+    
+    uint16_t tcp_len =
+        sizeof(struct rte_tcp_hdr) +
+        fragment->option_len * sizeof(uint32_t) +
+        fragment->data_len;
+
+    // ip_hdr
+    struct rte_ipv4_hdr* ip_hdr = (struct rte_ipv4_hdr*)(msg + sizeof(struct rte_ether_hdr));
+    ip_hdr->dst_addr = dip;
+    ip_hdr->src_addr = sip;
+    ip_hdr->version_ihl = 0x45;
+    ip_hdr->type_of_service = 0;
+    ip_hdr->total_length = htons(sizeof(struct rte_ipv4_hdr) + tcp_len);
+    ip_hdr->packet_id = 0;
+    ip_hdr->fragment_offset = 0;
+    ip_hdr->time_to_live = 225;
+    ip_hdr->next_proto_id = IPPROTO_TCP;
+
+    ip_hdr->hdr_checksum = 0;
+    ip_hdr->hdr_checksum = rte_ipv4_cksum(ip_hdr);
+    
+    // tcp_hdr
+    struct rte_tcp_hdr* tcp_hdr = (struct rte_tcp_hdr*)(msg + sizeof(struct rte_ether_hdr) + sizeof(struct rte_ipv4_hdr));
+    tcp_hdr->src_port = fragment->src_port;
+    tcp_hdr->dst_port = fragment->dst_port;
+    tcp_hdr->sent_seq = htonl(fragment->sent_seq);
+    tcp_hdr->recv_ack = htonl(fragment->recv_ack);
+    tcp_hdr->rx_win = htons(fragment->rx_win);
+    tcp_hdr->tcp_flags = fragment->tcp_flags;
+    tcp_hdr->data_off = fragment->data_off;
+    tcp_hdr->tcp_urp = fragment->tcp_urp;
+
+    if (fragment->data != NULL){
+        uint16_t tcp_hdr_len = sizeof(struct rte_tcp_hdr) + fragment->option_len * sizeof(uint32_t);
+        rte_memcpy((uint8_t *)tcp_hdr + tcp_hdr_len, fragment->data, fragment->data_len);
+    }
+    
+    tcp_hdr->cksum = 0;
+    tcp_hdr->cksum = rte_ipv4_udptcp_cksum(ip_hdr, tcp_hdr);
+}
+
+
+/**
+ * 
+ * sliding window interface
+ *  
+*/ 
+// the len of data which has been sent but not received ack
+static uint32_t ps_tcp_fight_size(t_ps_tcp_ctl_block* tcb){
+    return tcb->snd_nxt - tcb->snd_una;
+}
+
+static uint32_t ps_tcp_send_allowed(t_ps_tcp_ctl_block* tcb){
+    uint32_t fight = ps_tcp_fight_size(tcb);
+    // the length of send window
+    uint32_t win = tcb->snd_wnd < tcb->cwnd ? tcb->snd_wnd : tcb->cwnd;
+
+    if (fight >= win){
+        return 0;
+    }
+
+    return win - fight;
+}
+
+
+/**
+ * the num of ack = cwnd / MSS
+ * slow start(cwnd < ssthresh): 
+ * congestion avoidance: 
+ * fast retransmit:
+ * fast recovery:
+ * timerout: 
+ */
+static void ps_tcp_congestion_control(t_ps_tcp_ctl_block* block, e_ps_tcp_cc_event event){
+    if (event == PS_TCP_CC_NEW_ACK) {
+        // slow start
+        block->dup_ack_count = 0;
+
+        if (block->cwnd < block->ssthresh) {
+            block->cwnd += block->mss;
+        } else {
+            // linear increase: per ack --> MSS / (cwnd / MSS)
+            uint32_t inc = (block->mss * block->mss) / block->cwnd;
+            if (inc == 0) {
+                inc = 1;
+            }
+            block->cwnd += inc;
+        }
+
+        return;
+    }
+
+    if (event == PS_TCP_CC_DUP_ACK) {
+        block->dup_ack_count++;
+
+        if (block->dup_ack_count == PS_TCP_DUP_ACK_THRESH) {
+            uint32_t flight = ps_tcp_fight_size(block);
+
+            block->ssthresh = flight / 2;
+            if (block->ssthresh < 2 * block->mss) {
+                block->ssthresh = 2 * block->mss;
+            }
+
+            block->cwnd = block->ssthresh + 3 * block->mss;
+        } else if (block->dup_ack_count > PS_TCP_DUP_ACK_THRESH) {
+            block->cwnd += block->mss;
+        }
+
+        return;
+    }
+
+    if (event == PS_TCP_CC_TIMEOUT) {
+        uint32_t flight = ps_tcp_fight_size(block);
+
+        block->ssthresh = flight / 2;
+        if (block->ssthresh < 2 * block->mss) {
+            block->ssthresh = 2 * block->mss;
+        }
+
+        block->cwnd = block->mss;
+        block->dup_ack_count = 0;
+    }
+}
+
+// push into retransmission queue
+static void ps_tcp_push_rtxq(t_ps_tcp_ctl_block* tcb, t_ps_tcp_fragment* frag, uint32_t seq, uint32_t seq_end){
+    t_ps_tcp_rtxq_node* node = rte_malloc("rtxq_node", sizeof(t_ps_tcp_rtxq_node), 0);
+    if (node == NULL){
+        printf("ps_tcp_push_rtxq rte_malloc error\n");
+        rte_exit(EXIT_FAILURE, "ps_tcp_push_rtxq rte_malloc error\n");
+    }
+    memset(node, 0, sizeof(t_ps_tcp_rtxq_node));
+
+    node->frag = t_ps_tcp_copy_fragment(frag);
+    node->seq = seq;
+    node->seq_end = seq_end;
+
+    node->prev = tcb->recvq_tail;
+    node->next = NULL;
+
+    if (tcb->recvq_tail != NULL){
+        tcb->recvq_tail->next = node;
+    }else{
+        tcb->recvq_head = node;
+    }
+
+    tcb->recvq_tail = node;
+
+    return;
+}
+
+static void ps_tcp_pop_rtxq(t_ps_tcp_ctl_block* tcb, uint32_t ack){
+    while(tcb->recvq_head != NULL){
+        t_ps_tcp_rtxq_node* node = tcb->recvq_head;
+
+        if (PS_SEQ_LT(ack, node->seq_end)) {
+            break;
+        }
+
+        tcb->recvq_head = node->next;
+
+        if (tcb->recvq_head != NULL) {
+            tcb->recvq_head->prev = NULL;
+        } else {
+            tcb->recvq_head = NULL;
+        }
+
+        // free
+        if (node != NULL){
+            ps_tcp_fragment_free(node->frag);
+            rte_free(node);
+        }
+    }
+
+    return;
+}
+
+static t_ps_tcp_fragment *ps_tcp_fragment_cut(t_ps_tcp_fragment *fragment, uint32_t cut_len){
+    if (fragment == NULL || cut_len == 0 ||
+        cut_len >= (uint32_t)fragment->data_len) {
+        return fragment;
+    }
+
+    t_ps_tcp_fragment *send_fragment =
+        rte_malloc("tcp cut fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (send_fragment == NULL) {
+        return NULL;
+    }
+
+    memset(send_fragment, 0, sizeof(*send_fragment));
+    rte_memcpy(send_fragment, fragment, sizeof(*send_fragment));
+
+    send_fragment->data = rte_malloc("tcp cut data", cut_len, 0);
+    if (send_fragment->data == NULL) {
+        rte_free(send_fragment);
+        return NULL;
+    }
+
+    rte_memcpy(send_fragment->data, fragment->data, cut_len);
+    send_fragment->data_len = cut_len;
+
+    uint32_t remain_len = fragment->data_len - cut_len;
+
+    memmove(fragment->data,
+        fragment->data + cut_len,
+        remain_len);
+
+    fragment->data_len = remain_len;
+
+    return send_fragment;
+}
+
+
+// response ack
+// must update block->rcv_nxt and block->snd_nxt before excuting the function
+static int ps_tcp_send_ack_pkt(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
+    t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (ack_fragment == NULL){
+        printf("ps_tcp_handle_status_established: rte_malloc error\n");
+        return -1;
+    }
+    memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
+    ack_fragment->dst_port = tcp_hdr->src_port;
+    ack_fragment->src_port = tcp_hdr->dst_port;
+
+    ack_fragment->sent_seq = block->snd_nxt;
+    ack_fragment->recv_ack = block->rcv_nxt;
+
+    ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
+    ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
+    ack_fragment->data_off = 0x50;
+    ack_fragment->data = NULL;
+    ack_fragment->data_len = 0;
+
+    rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
+        
+    return 0;
+}
+
+
+/**
+ * ack == tcb->snd_una: 
+ *      dup ack( > thresh ack num) ---> retransmission + congestion control
+ *      
+ * ack > tcb->snd_una: update snd_una/cwnd/snd_win
+ */
+static void ps_tcp_handle_ack(t_ps_tcp_ctl_block* tcb, uint32_t ack, uint32_t wnd, uint8_t is_payload){
+    tcb->snd_wnd = wnd;
+
+    if (tcb->snd_wnd == 0){
+        if (!tcb->persist_active){
+            tcb->persist_active = 1;
+            tcb->persist_rto_ms = PS_TCP_PERSIST_INIT_MS;
+            tcb->persist_probe_count = 0;
+            ps_timer_mod(&tcp_timer_wheel, &tcb->persist_timer, tcb->persist_rto_ms);
+        }
+    } else{
+        if (tcb->persist_active){
+            tcb->persist_active = 0;
+            ps_timer_del(&tcp_timer_wheel, &tcb->persist_timer);
+        }
+    }
+
+    if (PS_SEQ_GT(ack, tcb->snd_una)){
+        // ack > snd_una
+        tcb->snd_una = ack;
+        tcb->send_seq_num = ack;
+
+        ps_tcp_pop_rtxq(tcb, ack);
+        ps_tcp_congestion_control(tcb, PS_TCP_CC_NEW_ACK);
+        if (tcb->recvq_head == NULL){
+            ps_timer_del(&tcp_timer_wheel, &tcb->retransmit_timer);
+            tcb->rto_ms = PS_TCP_RTO_INIT_MS;
+        }else{
+            tcb->rto_ms = PS_TCP_RTO_INIT_MS;
+            ps_timer_mod(&tcp_timer_wheel,
+                &tcb->retransmit_timer,
+                tcb->rto_ms);
+        }
+
+        return;
+    }
+
+    if (ack == tcb->snd_una){
+        // ACK | PSH
+        if (is_payload) return;     
+        // ACK
+        ps_tcp_congestion_control(tcb, PS_TCP_CC_DUP_ACK);
+        if (tcb->dup_ack_count == PS_TCP_DUP_ACK_THRESH && tcb->recvq_head != NULL) {
+            ps_tcp_retransmit_rtxq_head(tcb);
+        }
+    }
+}
 
 // 
 struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
@@ -391,49 +701,6 @@ static void ps_tcp_fragment_free(t_ps_tcp_fragment* fragment){
 }
 
 
-static uint32_t ps_tcp_fragment_seq_len(t_ps_tcp_fragment* fragment){
-    uint32_t len = fragment->data_len;
-
-    if (fragment->tcp_flags & RTE_TCP_SYN_FLAG) {
-        len++;
-    }
-
-    if (fragment->tcp_flags & RTE_TCP_FIN_FLAG) {
-        len++;
-    }
-
-    return len;
-}
-
-static void ps_tcp_retransmit_track(t_ps_tcp_ctl_block* block, t_ps_tcp_fragment* fragment){
-    // Exclude keep-alive 
-    if (fragment->data_len == 0 &&
-        fragment->tcp_flags == RTE_TCP_ACK_FLAG &&
-        fragment->sent_seq == block->send_seq_num - 1) {
-        return;
-    }
-    
-    uint32_t seq_len = ps_tcp_fragment_seq_len(fragment);
-    if (seq_len == 0) {
-        return;
-    }
-
-    ps_tcp_fragment_free(block->retransmit_fragment);
-
-    block->retransmit_fragment = t_ps_tcp_copy_fragment(fragment);
-    if (block->retransmit_fragment == NULL) {
-        return;
-    }
-
-    block->retransmit_seq = fragment->sent_seq;
-    block->retransmit_end_seq = fragment->sent_seq + seq_len;
-
-    block->rto_ms = PS_TCP_RTO_INIT_MS;
-    block->retransmit_count = 0;
-
-    ps_timer_mod(&tcp_timer_wheel, &block->retransmit_timer, block->rto_ms);
-}
-
 // tcp ctrl block operation
 static t_ps_tcp_ctl_block* ps_search_ctrl_block(uint32_t sip, uint16_t sport,
         uint32_t dip, uint16_t dport){
@@ -472,6 +739,14 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     tcp_block->retransmit_fragment = NULL;
     tcp_block->retransmit_count = 0;
     tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
+    // init time_wait timer
+    ps_timer_node_init(&tcp_block->time_wait_timer, ps_tcp_time_wait_timeout, tcp_block);
+    // init persist timer
+    ps_timer_node_init(&tcp_block->persist_timer, ps_tcp_persist_timeout, tcp_block);
+    tcp_block->persist_active = 0;
+    tcp_block->persist_rto_ms = PS_TCP_PERSIST_INIT_MS;
+    tcp_block->persist_probe_count = 0;
+
 
     tcp_block->sip = sip;
     tcp_block->dip = dip;
@@ -497,13 +772,21 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     if (tcp_block->recv_buffer == NULL){
         printf("rte_ring_create tcp_block recv_buffer error; %s\n", rte_strerror(rte_errno));
     }
+
+    // init seq number and sliding window
     uint32_t time_seed = time(NULL);
-    tcp_block->send_seq_num = rand_r(&time_seed) % PS_TCP_MAX_SEQ;
-    tcp_block->snd_nxt = tcp_block->send_seq_num;
-    tcp_block->snd_una = tcp_block->send_seq_num;
+    uint32_t init_seq = rand_r(&time_seed) % PS_TCP_MAX_SEQ;
+    tcp_block->send_seq_num = init_seq;
+    tcp_block->snd_nxt = init_seq;
+    tcp_block->snd_una = init_seq;
     tcp_block->snd_wnd = PS_TCP_INIT_WINDOW;
     tcp_block->rcv_nxt = 0;
     tcp_block->rcv_wnd = PS_TCP_INIT_WINDOW;
+    tcp_block->mss = PS_TCP_MSS;
+    tcp_block->cwnd = PS_TCP_INIT_CWND;
+    tcp_block->ssthresh = PS_TCP_INIT_SSTHRESH;
+    tcp_block->dup_ack_count = 0;
+
     
     rte_memcpy(tcp_block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
 
@@ -511,7 +794,7 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     rte_memcpy(&tcp_block->cond, &blank_cond, sizeof(pthread_cond_t));
     pthread_mutex_t blank_mutex = PTHREAD_MUTEX_INITIALIZER;
     rte_memcpy(&tcp_block->mutex, &blank_mutex, sizeof(pthread_mutex_t));
-    rte_timer_init(&tcp_block->time_wait_timer);
+    // rte_timer_init(&tcp_block->time_wait_timer);
 
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     LL_ADD(table->tcp_block_link, tcp_block);
@@ -519,11 +802,17 @@ static t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     return tcp_block;
 }
 
+
+/**
+ * Functions for TCP State Transition
+ */
 static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, struct rte_ipv4_hdr* ip_hdr){
     if (tcp_hdr->tcp_flags == RTE_TCP_SYN_FLAG){
         if (block->status == PS_STATUS_LISTEN){
             t_ps_tcp_ctl_block* n_block = ps_create_ctrl_block(ip_hdr->src_addr, tcp_hdr->src_port, ip_hdr->dst_addr, tcp_hdr->dst_port);
             n_block->status = PS_STATUS_SYN_RCVD;
+            n_block->snd_wnd = ntohs(tcp_hdr->rx_win);
+            n_block->rcv_nxt += 1;
 
             // response ACK/SYN packet
             t_ps_tcp_fragment* tcp_fragment = rte_malloc("tcp fragment", sizeof(t_ps_tcp_fragment), 0);
@@ -534,7 +823,7 @@ static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp
 
             tcp_fragment->src_port = tcp_hdr->dst_port;
             tcp_fragment->dst_port = tcp_hdr->src_port;
-            tcp_fragment->sent_seq = n_block->send_seq_num;
+            tcp_fragment->sent_seq = n_block->snd_nxt;
             tcp_fragment->recv_ack = ntohl(tcp_hdr->sent_seq) + 1;
         
             tcp_fragment->rx_win = PS_TCP_INIT_WINDOW;
@@ -542,8 +831,9 @@ static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp
             tcp_fragment->data_off = 0x50;
             tcp_fragment->data = NULL;
             tcp_fragment->data_len = 0;
-
             tcp_fragment->tcp_flags = (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG);
+
+            n_block->snd_nxt += 1;
         
             rte_ring_mp_enqueue(n_block->send_buffer, tcp_fragment);
         }
@@ -557,8 +847,8 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
         if (block->status == PS_STATUS_SYN_RCVD){
             uint32_t ack_seq_num = ntohl(tcp_hdr->recv_ack);
-            if (ack_seq_num != block->send_seq_num + 1){
-                printf("send error\n");
+            if (ack_seq_num != block->snd_nxt){
+                printf("established error, tcp_hdr->recv_ack: %d, block->snd_nxt: %d\n", tcp_hdr->recv_ack, block->snd_nxt);
             }
 
             ps_timer_del(&tcp_timer_wheel, &block->retransmit_timer);
@@ -566,11 +856,13 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
             block->retransmit_fragment = NULL;
 
             // init for sliding window
-            block->send_seq_num = ack_seq_num;
-            block->recv_ack_num = ntohl(tcp_hdr->sent_seq);
+            // block->send_seq_num = ack_seq_num;
+            // block->recv_ack_num = ntohl(tcp_hdr->sent_seq);
             block->snd_una = ntohl(tcp_hdr->recv_ack);
-            block->snd_nxt = ntohl(tcp_hdr->recv_ack);
+            // block->snd_nxt = ntohl(tcp_hdr->recv_ack);
             block->rcv_nxt = ntohl(tcp_hdr->sent_seq);
+
+            block->snd_wnd = ntohs(tcp_hdr->rx_win);
             block->mss = PS_TCP_MSS;
             block->cwnd = block->mss;
             block->ssthresh = 65535;
@@ -600,6 +892,8 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
                 printf("syn rcvd block fd: %d\n", block->fd);
                 epoll_event_cb(ep, listen_block->fd, EPOLLIN);
             }
+
+            // printf("[syn_rcvd %p] snd_wnd: %d\n", block, block->snd_wnd);
             
         }
     }
@@ -607,128 +901,20 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
     return 0;
 }
 
-static int ps_tcp_send_ack_pkt(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
-    // ack pkt to client
-    uint8_t hdr_len = tcp_hdr->data_off >> 4;
-    int data_len = total_len - hdr_len * 4;
-    t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-    if (ack_fragment == NULL){
-        printf("ps_tcp_handle_status_established: rte_malloc error\n");
-        return -1;
-    }
-    memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
-    ack_fragment->dst_port = tcp_hdr->src_port;
-    ack_fragment->src_port = tcp_hdr->dst_port;
 
-    // dup ack
-    if (block->recv_ack_num != ntohl(tcp_hdr->sent_seq)){
-
-    }
-    uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-    block->recv_ack_num = recv_seq + data_len;
-    block->send_seq_num = ntohl(tcp_hdr->recv_ack);
-
-    if (tcp_hdr->tcp_flags & RTE_TCP_SYN_FLAG){
-        block->recv_ack_num++;
-    }
-    if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
-        block->recv_ack_num++;
-    }
-
-    ack_fragment->sent_seq = block->send_seq_num;
-    ack_fragment->recv_ack = block->recv_ack_num;
-
-    ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
-    ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
-    ack_fragment->data_off = 0x50;
-    ack_fragment->data = NULL;
-    ack_fragment->data_len = 0;
-
-    rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
-        
-    return 0;
-}
-
-// recv buffer to application layer
-static int ps_tcp_send_recv_buffer(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
-    t_ps_tcp_fragment* rfragment = rte_malloc("ps tcp recv fragment", sizeof(t_ps_tcp_fragment), 0);
-    if (rfragment == NULL){
-        printf("ps_tcp_handle_status_established: rte_malloc error\n");
-        return -1;
-    }
-    memset(rfragment, 0, sizeof(t_ps_tcp_fragment));
-
-    rfragment->dst_port = ntohs(tcp_hdr->dst_port);
-    rfragment->src_port = ntohs(tcp_hdr->src_port);
-    uint8_t hdr_len = tcp_hdr->data_off >> 4;
-    int data_len = total_len - hdr_len * 4;
-
-    if (data_len > 0){
-        uint8_t* data = (uint8_t*)tcp_hdr + hdr_len * 4;
-        rfragment->data =rte_malloc("rfragment data", data_len + 1, 0);
-        if (rfragment->data == NULL){
-            rte_free(rfragment);
-            printf("ps_tcp_handle_status_established: rte_malloc rfragment error\n");
-            return -1;
-        }
-        memset(rfragment->data, 0, data_len + 1);
-        rte_memcpy(rfragment->data, data, data_len);
-        rfragment->data_len = data_len;
-
-        // printf("tcp recv: %s\n", data);
-    } else if (data_len == 0){
-        rfragment->data_len = 0;
-        rfragment->data = NULL;
-    }
-
-    pthread_mutex_lock(&block->mutex);
-    int ret = rte_ring_mp_enqueue(block->recv_buffer, (void*)rfragment);
-    if (ret == 0){
-        pthread_cond_signal(&block->cond);
-    }
-    pthread_mutex_unlock(&block->mutex);
-    return 0;
-}
-
-
-static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
-    (void)total_len;
-    
+static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
     if ((tcp_hdr->tcp_flags &
             (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG)) ==
             (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG)) {
         if (block->status == PS_STATUS_SYN_SENT){
-            // reponse ACK pkt
-            printf("handle syn ack\n");
-            // uint8_t hdr_len = tcp_hdr->data_off >> 4;
-            // int data_len = total_len - hdr_len * 4;
-            t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-            if (ack_fragment == NULL){
-                printf("ps_tcp_handle_status_established: rte_malloc error\n");
-                return -1;
+            uint32_t ack = tcp_hdr->recv_ack;
+            if (ack != block->rcv_nxt){
+                // TODO
+                printf("[client]wrong ack in syn_sent\n");
             }
-            memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
-            ack_fragment->dst_port = tcp_hdr->src_port;
-            ack_fragment->src_port = tcp_hdr->dst_port;
-            
-            // dup ack
-            if (block->recv_ack_num != ntohl(tcp_hdr->sent_seq)){
-
-            }
-            uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-            block->recv_ack_num = recv_seq + 1;
-            block->send_seq_num = ntohl(tcp_hdr->recv_ack);
-
-            ack_fragment->sent_seq = block->send_seq_num;
-            ack_fragment->recv_ack = block->recv_ack_num;
-
-            ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
-            ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
-            ack_fragment->data_off = 0x50;
-            ack_fragment->data = NULL;
-            ack_fragment->data_len = 0;
-
-            rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
+            block->snd_una = ack;
+            block->rcv_nxt = ntohl(tcp_hdr->sent_seq) + 1;
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
 
             block->status = PS_STATUS_ESTABLISHED;
             pthread_cond_signal(&block->cond);
@@ -743,19 +929,20 @@ static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_t
 static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
     uint8_t hdr_len = tcp_hdr->data_off >> 4;
     int data_len = total_len - hdr_len * 4;
-
+    uint8_t is_payload = 0;
+    
     if (tcp_hdr->tcp_flags & RTE_TCP_SYN_FLAG){
-        
+        // TODO --- warning
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG){
-        // recv buffer to application layer
-        ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+        uint32_t seq = ntohl(tcp_hdr->sent_seq);
+        if (seq == block->rcv_nxt) {
+            ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+            block->rcv_nxt = seq + data_len;
 
-        // ack pkt to client
-        uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-        block->recv_ack_num = recv_seq + data_len;
-        block->send_seq_num = ntohl(tcp_hdr->recv_ack);
-        ps_tcp_send_ack_pkt(block, tcp_hdr, total_len);
+            // TODO: delayed ack
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
+        }
 
         if (block->fd > 0){
             t_ps_tcp_table* table = ps_get_tcp_table_instance();
@@ -768,57 +955,21 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
         }else{
             block->pending_events |= EPOLLIN;
         }
-        
-         
-#if 0
-        // echo pkt
-        t_ps_tcp_fragment* echo_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-        if (echo_fragment == NULL){
-            printf("ps_tcp_handle_status_established: rte_malloc error\n");
-            return -1;
-        }
-        memset(echo_fragment, 0, sizeof(t_ps_tcp_fragment));
-        echo_fragment->dst_port = tcp_hdr->src_port;
-        echo_fragment->src_port = tcp_hdr->dst_port;
-        echo_fragment->recv_ack = block->recv_ack_num;
-        echo_fragment->sent_seq = block->send_seq_num;
-        echo_fragment->tcp_flags = RTE_TCP_ACK_FLAG | RTE_TCP_PSH_FLAG;
-        echo_fragment->rx_win = PS_TCP_INIT_WINDOW;
-        echo_fragment->data_off = 0x50;
-        
-        uint8_t* data = (uint8_t*)tcp_hdr + hdr_len * 4;
-        echo_fragment->data = rte_malloc("echo_fragment data", data_len + 1, 0);
-        if (echo_fragment->data == NULL){
-            printf("ps_tcp_handle_status_established: rte_malloc rfragment error\n");
-            return -1;
-        }
-        rte_memcpy(echo_fragment->data, data, data_len);
-        echo_fragment->data[data_len] = '\0';
-        echo_fragment->data_len = data_len;
-
-        rte_ring_mp_enqueue(block->send_buffer, (void*)echo_fragment);
-#endif
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
         uint32_t ack = ntohl(tcp_hdr->recv_ack);
-
-        if (block->retransmit_fragment != NULL &&
-            ack >= block->retransmit_end_seq) {
-
-            ps_timer_del(&tcp_timer_wheel, &block->retransmit_timer);
-
-            ps_tcp_fragment_free(block->retransmit_fragment);
-            block->retransmit_fragment = NULL;
-
-            block->retransmit_count = 0;
-            block->rto_ms = PS_TCP_RTO_INIT_MS;
-        }
-
-        block->send_seq_num = ntohl(tcp_hdr->recv_ack);
+        uint32_t wnd = ntohs(tcp_hdr->rx_win);
+        if (data_len > 0)   is_payload = 1;
+        ps_tcp_handle_ack(block, ack, wnd, is_payload);
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
         // send pkt to application layer
-        ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+        block->snd_wnd = ntohs(tcp_hdr->rx_win);
+
+        uint32_t seq = ntohl(tcp_hdr->sent_seq);
+        if (data_len > 0 && seq == block->rcv_nxt){
+            ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+        }   
 
         t_ps_tcp_table* table = ps_get_tcp_table_instance();
         struct eventpoll* ep = table->epoll_set->head;
@@ -829,11 +980,8 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
         }
 
         // send ack pkt
-        uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-        block->recv_ack_num = recv_seq + data_len;
-        block->send_seq_num = ntohl(tcp_hdr->recv_ack);
-        
-        ps_tcp_send_ack_pkt(block, tcp_hdr, total_len);
+        block->rcv_nxt = ntohl(tcp_hdr->sent_seq) + ps_tcp_tcp_hdr_seq_len(tcp_hdr, total_len);
+        ps_tcp_send_ack_pkt(block, tcp_hdr);
         block->status = PS_STATUS_CLOSE_WAIT;
     }
 
@@ -843,132 +991,136 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
 static int ps_tcp_handle_status_close_wait(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
     if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
         if (block->status == PS_STATUS_CLOSE_WAIT){
-            // block->status = PS_STATUS_LAST_ACK;
+
         }
     }
 
     return 0;
 }
 
-static int ps_tcp_response_single_ack(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
-    // uint8_t hdr_len = tcp_hdr->data_off >> 4;
-            
-    t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-    if (ack_fragment == NULL){
-        printf("ps_tcp_handle_status_established: rte_malloc error\n");
-        return -1;
-    }
-    memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
-    ack_fragment->dst_port = tcp_hdr->src_port;
-    ack_fragment->src_port = tcp_hdr->dst_port;
-    
-    // dup ack
-    if (block->recv_ack_num != ntohl(tcp_hdr->sent_seq)){
+// extern void ps_time_wait_timer_cb(__attribute__((unused)) struct rte_timer *tim,
+// 	  __attribute__((unused)) void *arg);
+// void ps_time_wait_timer_cb(__attribute__((unused)) struct rte_timer *tim,
+// 	  __attribute__((unused)) void *arg) {
+//     t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)arg;
+//     block->status = PS_STATUS_CLOSED;
+//     t_ps_tcp_table* table = ps_get_tcp_table_instance();
+//     LL_DELETE(table->tcp_block_link, block);
 
-    }
+//     rte_ring_free(block->send_buffer);
+//     rte_ring_free(block->recv_buffer);
+//     rte_free(block);
 
-    uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-    block->recv_ack_num = recv_seq + 1;
-    block->send_seq_num = ntohl(tcp_hdr->recv_ack);
+//     printf("time wait cb success\n");
+// }
 
-    ack_fragment->sent_seq = block->send_seq_num;
-    ack_fragment->recv_ack = block->recv_ack_num;
+// static int ps_tcp_start_time_wait_timer(t_ps_tcp_ctl_block* block){
+//     printf("start time wait success\n");
+//     rte_timer_init(&block->time_wait_timer);
 
-    ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
-    ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
-    ack_fragment->data_off = 0x50;
-    ack_fragment->data = NULL;
-    ack_fragment->data_len = 0;
+//     uint64_t hz = rte_get_timer_hz();
+// 	unsigned lcore_id = rte_lcore_id();
+// 	rte_timer_reset(&block->time_wait_timer, hz, SINGLE, lcore_id, ps_time_wait_timer_cb, block);
 
-    rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
-
-    return 0;
-}
-
-extern void ps_time_wait_timer_cb(__attribute__((unused)) struct rte_timer *tim,
-	  __attribute__((unused)) void *arg);
-void ps_time_wait_timer_cb(__attribute__((unused)) struct rte_timer *tim,
-	  __attribute__((unused)) void *arg) {
-    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)arg;
-    block->status = PS_STATUS_CLOSED;
-    t_ps_tcp_table* table = ps_get_tcp_table_instance();
-    LL_DELETE(table->tcp_block_link, block);
-
-    rte_ring_free(block->send_buffer);
-    rte_ring_free(block->recv_buffer);
-    rte_free(block);
-
-    printf("time wait cb success\n");
-}
-
-static int ps_tcp_start_time_wait_timer(t_ps_tcp_ctl_block* block){
-    printf("start time wait success\n");
-    rte_timer_init(&block->time_wait_timer);
-
-    uint64_t hz = rte_get_timer_hz();
-	unsigned lcore_id = rte_lcore_id();
-	rte_timer_reset(&block->time_wait_timer, hz, SINGLE, lcore_id, ps_time_wait_timer_cb, block);
-
-    return 0;
-}
+//     return 0;
+// }
 
 static int ps_tcp_handle_status_fin_wait_1(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
     if (block->status == PS_STATUS_FIN_WAIT1){
-        // uint8_t mask = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
-        if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
-            if (ntohl(tcp_hdr->recv_ack) == block->send_seq_num){
-                // fin_wait_1 ----> closing
-                printf("fin_wait_1 ---> closing\n");
-                // response ack
-                t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-                if (ack_fragment == NULL){
-                    printf("ps_tcp_handle_status_established: rte_malloc error\n");
-                    return -1;
-                }
-                memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
-                ack_fragment->dst_port = tcp_hdr->src_port;
-                ack_fragment->src_port = tcp_hdr->dst_port;
-                uint32_t recv_seq = ntohl(tcp_hdr->sent_seq);
-                block->recv_ack_num = recv_seq + 1;
-                block->send_seq_num++;
+        uint8_t flags = tcp_hdr->tcp_flags;
+        uint32_t ack = ntohl(tcp_hdr->recv_ack);
+        uint32_t seq = ntohl(tcp_hdr->sent_seq);
 
-                ack_fragment->sent_seq = block->send_seq_num;
-                ack_fragment->recv_ack = block->recv_ack_num;
+        uint8_t has_ack = flags & RTE_TCP_ACK_FLAG;
+        uint8_t has_fin = flags & RTE_TCP_FIN_FLAG;
+        uint8_t acked_fin = 0;
 
-                ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
-                ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
-                ack_fragment->data_off = 0x50;
-                ack_fragment->data = NULL;
-                ack_fragment->data_len = 0;
-                // ps_tcp_response_single_ack(block, tcp_hdr);
-                block->status = PS_STATUS_CLOSING;
-
-                rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
-            }else{
-                printf("fin_wait_1 ---> time_wait\n");
-                // response ACK
-                ps_tcp_response_single_ack(block, tcp_hdr);
-                block->status = PS_STATUS_TIME_WAIT;
-                ps_tcp_start_time_wait_timer(block);
+        if (has_ack){
+            if (ack == block->snd_nxt){
+                // acked fin
+                block->snd_una = ack;
+                acked_fin = 1;
             }
-        } else if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
-            printf("fin_wait_1 ---> fin_wait_2\n");
-            block->status = PS_STATUS_FIN_WAIT2;
+        }
+
+        if (has_fin){
+            if (seq != block->rcv_nxt){
+                ps_tcp_send_ack_pkt(block, tcp_hdr);
+                return -1;
+            }  
+            block->rcv_nxt += 1;
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
+            if (acked_fin){
+                // fin_wait_1   ---->   time_wait
+                block->status = PS_STATUS_TIME_WAIT;
+                ps_timer_mod(&tcp_timer_wheel,
+                    &block->time_wait_timer,
+                    PS_TCP_TIME_WAIT_MS);
+            }else{
+                // fin_wait_1   ---->   closing
+                block->status = PS_STATUS_CLOSING;
+            }
+            return 0;
+        }
+
+        if (has_ack){
+            // fin_wait_1    ----> fin_wait_2
+            if (acked_fin){
+                block->status = PS_STATUS_FIN_WAIT2;
+            }else{
+                // TODO wrong ack
+            }
+            return 0;
         }
     }
 
     return 0;
 }
 
-static int ps_tcp_handle_status_fin_wait_2(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
+static int ps_tcp_handle_status_fin_wait_2(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, uint32_t total_len){
     if (block->status == PS_STATUS_FIN_WAIT2){
-        if (tcp_hdr->tcp_flags & (RTE_TCP_ACK_FLAG | RTE_TCP_FIN_FLAG)){
-            // response ACK
-            ps_tcp_response_single_ack(block, tcp_hdr);
+        uint8_t hdr_len = (tcp_hdr->data_off >> 4) * 4;
+        int data_len = total_len > hdr_len ? total_len - hdr_len : 0;
+        uint32_t ack = ntohl(tcp_hdr->recv_ack);
+        uint32_t seq = ntohl(tcp_hdr->sent_seq);
+        uint32_t win = ntohs(tcp_hdr->rx_win);
+        uint32_t seq_len = ps_tcp_tcp_hdr_seq_len(tcp_hdr, total_len);
 
-            block->status = PS_STATUS_TIME_WAIT;
-            ps_tcp_start_time_wait_timer(block);
+        // half close, deal with recvd data and ack
+        if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
+            ps_tcp_handle_ack(block, ack, win, data_len > 0);
         }
+        // single ack pkt
+        if(seq_len == 0)    return 0;
+
+
+        if (seq != block->rcv_nxt){
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
+            return -1;
+        }
+        block->rcv_nxt = ntohl(tcp_hdr->sent_seq) + ps_tcp_tcp_hdr_seq_len(tcp_hdr, total_len);
+        if (data_len > 0){
+            ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+            if (block->fd > 0){
+                t_ps_tcp_table* table = ps_get_tcp_table_instance();
+                struct eventpoll* ep = table->epoll_set->head;
+                for (; ep != NULL; ep = ep->next){
+                    // TODO?
+                    printf("established psh block fd: %d\n", block->fd);
+                    epoll_event_cb(ep, block->fd, EPOLLIN);
+                }
+            }else{
+                block->pending_events |= EPOLLIN;
+            }
+        }
+
+        if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
+            block->status = PS_STATUS_TIME_WAIT;
+            ps_timer_mod(&tcp_timer_wheel,
+                &block->time_wait_timer,
+                PS_TCP_TIME_WAIT_MS);
+        }
+        ps_tcp_send_ack_pkt(block, tcp_hdr);
     }
 
     return 0;
@@ -977,10 +1129,14 @@ static int ps_tcp_handle_status_fin_wait_2(t_ps_tcp_ctl_block* block, struct rte
 static int ps_tcp_handle_status_closing(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
     if (block->status == PS_STATUS_CLOSING){
         if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
+            uint32_t ack = tcp_hdr->recv_ack;
+            if (ack != block->rcv_nxt)  return -1;
             block->status = PS_STATUS_TIME_WAIT;
 
             // start time_wait timer 
-            ps_tcp_start_time_wait_timer(block);
+            ps_timer_mod(&tcp_timer_wheel,
+                &block->time_wait_timer,
+                PS_TCP_TIME_WAIT_MS);
         }
     }
 
@@ -1006,13 +1162,12 @@ static int ps_tcp_handle_status_last_ack(t_ps_tcp_ctl_block* block, struct rte_t
 
 static int ps_tcp_handle_status_time_wait(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
     if (block->status == PS_STATUS_TIME_WAIT){
-        if (tcp_hdr->tcp_flags & (RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG)){
-            // reset timer and resend ack fragment
-            uint64_t hz = rte_get_timer_hz();
-            unsigned lcore_id = rte_lcore_id();
-            rte_timer_reset(&time_wait_timer, hz, SINGLE, lcore_id, ps_time_wait_timer_cb, block);
-            
-            ps_tcp_response_single_ack(block, tcp_hdr);
+        if (tcp_hdr->tcp_flags & RTE_TCP_FIN_FLAG){
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
+            ps_timer_mod(&tcp_timer_wheel,
+                &block->time_wait_timer,
+                PS_TCP_TIME_WAIT_MS);
+
         }
     }
 
@@ -1061,9 +1216,9 @@ int ps_tcp_process(void* arg){
 
         case PS_STATUS_SYN_SENT:    // client
         {
-            uint32_t ip_hdr_len = 20;
-            int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
-            ps_tcp_handle_status_syn_sent(ctrl_block, tcp_hdr, total_len);
+            // uint32_t ip_hdr_len = 20;
+            // int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
+            ps_tcp_handle_status_syn_sent(ctrl_block, tcp_hdr);
             break;
         }
 
@@ -1107,7 +1262,9 @@ int ps_tcp_process(void* arg){
 
         case PS_STATUS_FIN_WAIT2:
         {
-            ps_tcp_handle_status_fin_wait_2(ctrl_block, tcp_hdr);
+            uint32_t ip_hdr_len = 20;
+            int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
+            ps_tcp_handle_status_fin_wait_2(ctrl_block, tcp_hdr, total_len);
             break;
         }
 
@@ -1145,13 +1302,89 @@ int ps_tcp_out(struct rte_mempool* mbuf_pool){
                 // IMCOMPLETE arp entry
                 rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
             }else{
+                // sliding window and cc(slice fragment)
+                uint32_t seq_len = ps_tcp_fragment_seq_len(fragment);
+                if (seq_len > 0 && fragment->data_len > 0 && !fragment->is_persist_probe){
+                    // data pkt
+                    uint32_t allowed = ps_tcp_send_allowed(tcp_block);
+                    if (allowed == 0){
+                        // start persist timer
+                        if (!tcp_block->persist_active){
+                            tcp_block->persist_active = 1;
+                            tcp_block->persist_probe_count = 0;
+                            ps_timer_mod(&tcp_timer_wheel, &tcp_block->persist_timer, tcp_block->persist_rto_ms);
+                        }
+                        
+                        rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+                        continue;
+                    }
+
+                    uint32_t send_len = fragment->data_len;
+                    if (send_len > tcp_block->mss){
+                        send_len = tcp_block->mss;
+                    }
+                    if (send_len > allowed){
+                        send_len = allowed;
+                    }
+
+                    t_ps_tcp_fragment *send_fragment = fragment;
+                    if (send_len < (uint32_t)send_fragment->data_len){
+                        send_fragment = ps_tcp_fragment_cut(fragment, send_len);
+                        if (send_fragment == NULL){
+                            printf("send_fragment return NULL\n");
+                            rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+                            continue;
+                        }
+
+                        rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+                        fragment = send_fragment;
+                    }
+                    fragment->sent_seq = tcp_block->snd_nxt;
+                    fragment->recv_ack = tcp_block->rcv_nxt;
+                    fragment->rx_win = tcp_block->rcv_wnd;
+                } else if (seq_len > 0){
+                    // syn/fin pkt
+                    uint32_t allowed = ps_tcp_send_allowed(tcp_block);
+                    if (seq_len > allowed) {
+                        rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+                        continue;
+                    }
+                    fragment->sent_seq = tcp_block->snd_nxt;
+                } else {
+                    // ack pkt
+                    fragment->sent_seq = tcp_block->snd_nxt;
+                }
+
+                // send sliced fragment 
                 struct rte_mbuf* tcp_buf = ps_send_tcp(mbuf_pool, 
                 tcp_block->dip, gSrcMac, tcp_block->sip, dstmac, fragment);
         
                 t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
                 int ret = rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&tcp_buf, 1, NULL);
                 if (ret > 0) {
-                    ps_tcp_retransmit_track(tcp_block, fragment);
+                    if (seq_len > 0){
+                        seq_len = ps_tcp_fragment_seq_len(fragment);
+                        if (fragment->is_persist_probe){
+                            ps_tcp_fragment_free(fragment);
+                            continue;
+                        }
+                        if (seq_len > 0) {
+                            uint32_t seq = fragment->sent_seq;
+                            uint32_t end_seq = seq + seq_len;
+
+                            ps_tcp_push_rtxq(tcp_block, fragment, seq, end_seq);
+
+                            tcp_block->snd_nxt = end_seq;
+                            tcp_block->send_seq_num = tcp_block->snd_nxt;
+                        
+                            if (tcp_block->recvq_head != NULL && tcp_block->recvq_head->seq == seq) {
+                                tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
+                                ps_timer_mod(&tcp_timer_wheel, &tcp_block->retransmit_timer, tcp_block->rto_ms);
+                            }
+                        }
+                    }
+                    // send successfully
+                    // ps_tcp_retransmit_track(tcp_block, fragment);
                 } else {
                     rte_pktmbuf_free(tcp_buf);
                 }

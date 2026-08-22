@@ -96,12 +96,6 @@ void ps_timer_manage(t_ps_timer_wheel *wheel) {
     t_ps_timer_node *node = wheel->slots[slot];
     wheel->slots[slot] = NULL;
 
-    // printf("manage now=%lu current=%lu slot=%u node=%p\n",
-    //     now,
-    //     wheel->current_tick,
-    //     slot,
-    //     node);
-
     while (node != NULL) {
         t_ps_timer_node *next = node->next;
 
@@ -124,3 +118,4 @@ void ps_timer_manage(t_ps_timer_wheel *wheel) {
 
     wheel->current_tick = now + 1;
 }
+

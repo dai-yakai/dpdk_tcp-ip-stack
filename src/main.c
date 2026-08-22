@@ -51,7 +51,7 @@ uint16_t gDstPort;
 
 
 // for keep-alive
-static uint64_t last_ka_tick = 0;
+// static uint64_t last_ka_tick = 0;
 
 static const struct rte_eth_conf port_conf_default = {
     .rxmode = {.max_rx_pkt_len = RTE_ETHER_MAX_LEN }

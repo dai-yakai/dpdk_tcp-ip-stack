@@ -91,10 +91,10 @@ int ps_tcp_entry(void* arg){
         char recv_buffer[1024] = {0};
         while(1){
             int nrecv = recv(connfd, recv_buffer, 1024, 0);
-            printf("tcp entry recv: %s\n", recv_buffer);
+            printf("tcp entry recv: %s, %d\n", recv_buffer, nrecv);
             if (nrecv > 0){
-                send(connfd, recv_buffer, nrecv, 0);
-                printf("send success\n");
+                // send(connfd, recv_buffer, nrecv, 0);
+                // printf("send success\n");
             } else if (nrecv == 0){
                 close(connfd);
                 break;

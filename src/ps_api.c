@@ -186,7 +186,7 @@ int ps_socket(int domain, int type, int protocal){
         rte_memcpy(&block->mutex, &blank_mutex, sizeof(pthread_mutex_t));
         pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
         rte_memcpy(&block->cond, &blank_cond, sizeof(pthread_cond_t));
-        rte_timer_init(&block->time_wait_timer);
+        // rte_timer_init(&block->time_wait_timer);
         
         t_ps_tcp_table* table = ps_get_tcp_table_instance();
         LL_ADD(table->tcp_block_link, block);
@@ -394,35 +394,6 @@ ssize_t ps_recv(int fd, void* buf, int len, int flags){
     return length;
 }
 
-static ssize_t ps_sendq(int fd, const void* buf, size_t len, int flags){
-    (void)flags;
-
-    t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
-    if (block == NULL){
-        printf("ps_listen get block NULL\n");
-        return -1;
-    }
-    
-    uint32_t offset = 0;
-
-    while(offset < len){
-        uint32_t chunk = len - offset;
-        if (chunk > block->mss){
-            chunk = block->mss;
-        }
-
-        t_ps_tcp_fragment* frag = rte_malloc("sliding frag", sizeof(t_ps_tcp_fragment), 0);
-        if (frag == NULL){
-            printf("ps_sendq malloc frag error\n");
-            rte_exit(EXIT_FAILURE, "ps_sendq_malloc failed");
-        }
-        memset(frag, 0, sizeof(t_ps_tcp_fragment));
-
-
-
-
-    }
-}
 
 ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     (void)flags;
@@ -435,8 +406,6 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
 
     ssize_t length = 0;
     
-    
-
     if (block->proto == IPPROTO_TCP){
         // fragment
         t_ps_tcp_fragment* fragment = rte_malloc("tcp_fragment", sizeof(t_ps_tcp_fragment), 0);
@@ -448,7 +417,8 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
         fragment->dst_port = block->sport;
         fragment->src_port = block->dport;
         fragment->recv_ack = block->recv_ack_num;
-        fragment->sent_seq = block->send_seq_num;
+        // fragment->sent_seq = block->send_seq_num;
+        fragment->sent_seq = 0;
         fragment->tcp_flags = RTE_TCP_ACK_FLAG | RTE_TCP_PSH_FLAG;
         fragment->rx_win = PS_TCP_INIT_WINDOW;
         fragment->data_off = 0x50;

@@ -7,6 +7,23 @@
 #define PS_TIMER_WHEEL_SIZE 1024
 #define PS_TIMER_TICK_MS    10
 
+// keep-alive timer
+#define PS_TCP_KEEPALIVE_MAX_PROBES 12
+#define PS_TCP_KEEPALIVE_INTERVAL_MS 5000       // 5s
+#define PS_TCP_KEEPALIVE_IDLE_MS 10000          // 10s
+
+// retransmit timer
+#define PS_TCP_RTO_INIT_MS 1000         // 1s
+#define PS_TCP_RTO_MAX_MS           60000
+#define PS_TCP_RETRANSMIT_MAX       5
+
+// time_wait timer
+#define PS_TCP_TIME_WAIT_MS    60000    // 60s
+
+// persist timer
+#define PS_TCP_PERSIST_INIT_MS   1000
+#define PS_TCP_PERSIST_MAX_MS    60000
+
 typedef struct s_ps_timer_node {
     void (*cb)(void *arg);
     void *arg;
@@ -37,5 +54,7 @@ void ps_timer_manage(t_ps_timer_wheel *wheel);
 
 uint64_t ps_timer_now_tick(void);
 uint64_t ps_timer_ms_to_tick(uint64_t ms);
+
+
 
 #endif
