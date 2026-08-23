@@ -9,8 +9,8 @@
 
 // keep-alive timer
 #define PS_TCP_KEEPALIVE_MAX_PROBES 12
-#define PS_TCP_KEEPALIVE_INTERVAL_MS 5000       // 5s
-#define PS_TCP_KEEPALIVE_IDLE_MS 10000          // 10s
+#define PS_TCP_KEEPALIVE_INTERVAL_MS 60000       // 5s
+#define PS_TCP_KEEPALIVE_IDLE_MS 60000          // 10s
 
 // retransmit timer
 #define PS_TCP_RTO_INIT_MS 1000         // 1s

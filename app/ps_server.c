@@ -93,7 +93,7 @@ int ps_tcp_entry(void* arg){
             int nrecv = recv(connfd, recv_buffer, 1024, 0);
             printf("tcp entry recv: %s, %d\n", recv_buffer, nrecv);
             if (nrecv > 0){
-                // send(connfd, recv_buffer, nrecv, 0);
+                send(connfd, recv_buffer, nrecv, 0);
                 // printf("send success\n");
             } else if (nrecv == 0){
                 close(connfd);
@@ -155,12 +155,15 @@ int ps_epoll_entry(void* arg){
                 int connfd = events[i].data.fd;
                 char recv_buffer[1024] = {0};
                 int nrecv = recv(connfd, recv_buffer, 1024, 0);
+                printf("[APP] recv fd=%d nrecv=%d data=%.*s\n",
+                    connfd, nrecv, nrecv > 0 ? nrecv : 0, recv_buffer);
                 if (nrecv > 0){
-                    printf("tcp entry recv: %s\n", recv_buffer);
+                    // printf("tcp entry recv: %s\n", recv_buffer);
                 }
                 // printf("tcp entry recv: %s\n", recv_buffer);
                 if (nrecv > 0){
-                    send(connfd, recv_buffer, nrecv, 0);
+                    int nsent = send(connfd, recv_buffer, nrecv, 0);
+                    printf("[APP] send fd=%d nsent=%d\n", connfd, nsent);
                 } else if (nrecv == 0){
                     epoll_ctl(epfd, EPOLL_CTL_DEL, connfd, NULL);
                     close(connfd);
@@ -188,7 +191,7 @@ int ps_tcp_client(void* arg){
 
     serv_addr.sin_family 	= AF_INET;
     serv_addr.sin_port 		= htons(8888); 
-    serv_addr.sin_addr.s_addr   = inet_addr("192.168.137.1"); 
+    serv_addr.sin_addr.s_addr   = inet_addr("192.168.137.100"); 
     bzero(&(serv_addr.sin_zero),8); 
 
 
@@ -198,8 +201,9 @@ int ps_tcp_client(void* arg){
     }
 
     printf("connect successful! \n");
-
-    if((sendbytes = send(sockfd, "hello", 5, 0)) < 0) {
+    char sendbuf[8192];
+    memset(sendbuf, 'A', sizeof(sendbuf));
+    if((sendbytes = send(sockfd, sendbuf, 8192, 0)) < 0) {
         perror("send");
         exit(1);
     }
@@ -216,5 +220,5 @@ int ps_tcp_client(void* arg){
 }
 
 int ps_app(void* arg){
-    return ps_tcp_entry(arg);
+    return ps_tcp_client(arg);
 }

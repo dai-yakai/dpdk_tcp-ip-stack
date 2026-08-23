@@ -155,43 +155,9 @@ int ps_socket(int domain, int type, int protocal){
         LL_ADD(lhost, host);
     }else if (type == SOCK_STREAM){
         // TCP
-        t_ps_tcp_ctl_block* block = rte_malloc("socket block", sizeof(t_ps_tcp_ctl_block), 0);
-        if (block == NULL){
-            printf("ps_socket: rte_malloc error\n");
-        }
-        memset(block, 0, sizeof(t_ps_tcp_ctl_block));
-
+        t_ps_tcp_ctl_block* block = ps_create_ctrl_block(0, 0, 0, 0);
         block->fd = fd;
-        block->proto = IPPROTO_TCP;
-        block->next = NULL;
-        block->prev = NULL;
-
-        uint32_t seed = (uint32_t)rte_rdtsc();
-        block->send_seq_num = rand_r(&seed);
-
-        block->recv_buffer = rte_ring_create("recv buffer2", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
-        if (block->recv_buffer == NULL){
-            rte_free(block);
-            return -1;
-        }
-
-        block->send_buffer = rte_ring_create("send buffer2", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
-        if (block->send_buffer == NULL){
-            rte_ring_free(block->recv_buffer);
-            rte_free(block);
-            return -1;
-        }
-
-        pthread_mutex_t blank_mutex = PTHREAD_MUTEX_INITIALIZER;
-        rte_memcpy(&block->mutex, &blank_mutex, sizeof(pthread_mutex_t));
-        pthread_cond_t blank_cond = PTHREAD_COND_INITIALIZER;
-        rte_memcpy(&block->cond, &blank_cond, sizeof(pthread_cond_t));
-        // rte_timer_init(&block->time_wait_timer);
-        
-        t_ps_tcp_table* table = ps_get_tcp_table_instance();
-        LL_ADD(table->tcp_block_link, block);
     }
-    
     return fd;
 }
 
@@ -285,7 +251,7 @@ static int ps_tcp_sent_syn_fragment(t_ps_tcp_ctl_block* block){
 
     tcp_fragment->src_port = block->dport;
     tcp_fragment->dst_port = block->sport;
-    tcp_fragment->sent_seq = block->send_seq_num;
+    tcp_fragment->sent_seq = block->snd_nxt;
 
     tcp_fragment->rx_win = PS_TCP_INIT_WINDOW;
 
@@ -332,6 +298,7 @@ int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
         
         // sent SYN tcp fragment
         ps_tcp_sent_syn_fragment(block);
+        block->snd_nxt++;
         // set status
         block->status = PS_STATUS_SYN_SENT;
 
@@ -364,6 +331,10 @@ ssize_t ps_recv(int fd, void* buf, int len, int flags){
         
         pthread_mutex_lock(&block->mutex);
         while ((nb_recv = rte_ring_mc_dequeue(block->recv_buffer, (void**)&fragment)) < 0){
+            if (block->status == PS_STATUS_CLOSE_WAIT || block->status == PS_STATUS_CLOSED){
+                pthread_mutex_unlock(&block->mutex);
+                return 0;
+            }
             pthread_cond_wait(&block->cond, &block->mutex);
         }
         pthread_mutex_unlock(&block->mutex);
@@ -416,7 +387,7 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
 
         fragment->dst_port = block->sport;
         fragment->src_port = block->dport;
-        fragment->recv_ack = block->recv_ack_num;
+        fragment->recv_ack = block->rcv_nxt;
         // fragment->sent_seq = block->send_seq_num;
         fragment->sent_seq = 0;
         fragment->tcp_flags = RTE_TCP_ACK_FLAG | RTE_TCP_PSH_FLAG;
@@ -549,6 +520,7 @@ int ps_close(int sockfd){
 
         rte_free(host);
     }else if (host->protocal == IPPROTO_TCP){
+        // server ----> passive close
         t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)host;
         if (block->status == PS_STATUS_CLOSE_WAIT){
             t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
@@ -559,8 +531,8 @@ int ps_close(int sockfd){
             fin_fragment->data_len = 0;
             fin_fragment->src_port = block->dport;
             fin_fragment->dst_port = block->sport;
-            fin_fragment->sent_seq = block->send_seq_num;
-            fin_fragment->recv_ack = block->recv_ack_num;
+            fin_fragment->sent_seq = block->snd_nxt;
+            fin_fragment->recv_ack = block->rcv_nxt;
 
             fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
             fin_fragment->rx_win = PS_TCP_INIT_WINDOW;
@@ -572,7 +544,7 @@ int ps_close(int sockfd){
             block->status = PS_STATUS_LAST_ACK;
             ps_set_fd_in_bitmap(sockfd);
         } else if (block->status == PS_STATUS_ESTABLISHED){
-            printf("go into established\n");
+            // client ----> active close
             t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
             if (fin_fragment == NULL){
                 return -1;
@@ -581,8 +553,8 @@ int ps_close(int sockfd){
             fin_fragment->data_len = 0;
             fin_fragment->src_port = block->dport;
             fin_fragment->dst_port = block->sport;
-            fin_fragment->sent_seq = block->send_seq_num;
-            fin_fragment->recv_ack = block->recv_ack_num;
+            fin_fragment->sent_seq = block->snd_nxt;
+            fin_fragment->recv_ack = block->rcv_nxt;
 
             fin_fragment->tcp_flags = RTE_TCP_FIN_FLAG | RTE_TCP_ACK_FLAG;
             fin_fragment->rx_win = PS_TCP_INIT_WINDOW;

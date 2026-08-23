@@ -117,11 +117,7 @@ typedef struct s_ps_tcp_ctl_block{
 
     uint32_t sip;
     uint16_t sport;
-    
-    // old seq (for compatibility in old version)
-    // TODO: delete
-    uint32_t send_seq_num;  // seqnum
-    uint32_t recv_ack_num;  // acknum
+
     // new seq 
     uint32_t snd_una;       // sent but not acked
     uint32_t snd_nxt;       // expected seq from remote
@@ -173,11 +169,6 @@ typedef struct s_ps_tcp_ctl_block{
 
     // retransmit timer
     t_ps_timer_node retransmit_timer;
-    t_ps_tcp_fragment* retransmit_fragment;
-
-    uint32_t retransmit_seq;
-    uint32_t retransmit_end_seq;
-
     uint32_t rto_ms;
     uint8_t retransmit_count;
 } t_ps_tcp_ctl_block;
@@ -242,7 +233,8 @@ struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
 
 int ps_tcp_process(void* arg);
 int ps_tcp_out(struct rte_mempool* mbuf_pool);
-
+t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
+        uint32_t dip, uint16_t dport);
 
 static void ps_tcp_fragment_free(t_ps_tcp_fragment* fragment);
 static t_ps_tcp_fragment* t_ps_tcp_copy_fragment(t_ps_tcp_fragment* raw_fragment);
