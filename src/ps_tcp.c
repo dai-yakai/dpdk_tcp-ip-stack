@@ -748,7 +748,10 @@ t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
         uint32_t dip, uint16_t dport){
 
     t_ps_tcp_ctl_block* tcp_block = rte_malloc("tcp_block", sizeof(t_ps_tcp_ctl_block), 0);
-    if (tcp_block == NULL)  return NULL;
+    if (tcp_block == NULL){
+        printf("malloc tcb error\n");
+        return NULL;
+    }
     memset(tcp_block, 0, sizeof(t_ps_tcp_ctl_block));
 
     // init keep-alive timer

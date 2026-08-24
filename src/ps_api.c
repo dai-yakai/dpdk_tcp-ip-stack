@@ -1,8 +1,10 @@
 #include "ps_api.h"
 #include "ps_link.h"
 #include "ps_config.h"
+#include "ps_preload.h"
 
 #define DEFAULT_FD  3
+#define PS_FD_BASE 100000
 
 t_ps_local_host_link* lhost;
 unsigned char ps_fd_table[MAX_FD] = {0};
@@ -36,6 +38,18 @@ int ps_set_fd_in_bitmap(int fd){
     ps_fd_table[fd/8] &= ~(0x1 << (1 % 8));
 
     return 0;
+}
+
+int ps_is_ustack_fd(int fd){
+    return fd > PS_FD_BASE;
+}
+
+int ps_to_inner_fd(int fd){
+    return fd - PS_FD_BASE;
+}
+
+int ps_to_user_fd(int fd){
+    return fd + PS_FD_BASE;
 }
 
 void* ps_get_hostinfo_from_fd(int sockfd){
@@ -120,7 +134,8 @@ int ps_socket(int domain, int type, int protocal){
     // unused
     (void)domain;
     (void)protocal;
-    
+
+    printf("ps_socket\n");
     int fd = ps_get_fd_from_bitmap();
     if (type == SOCK_DGRAM){
         // UDP
@@ -313,7 +328,7 @@ int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
     return 0;
 }
 
-ssize_t ps_recv(int fd, void* buf, int len, int flags){
+ssize_t ps_recv(int fd, void* buf, size_t len, int flags){
     (void)flags; 
 
     t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
@@ -465,7 +480,7 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
     return 0;
 }
 
-size_t ps_sendto(int sockfd, const void* buf, size_t len, int flags, 
+ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags, 
                     const struct sockaddr* dest_addr, socklen_t addrlen){
 
     // unused

@@ -51,16 +51,19 @@ int ps_bind(int sockfd, const struct sockaddr* addr, socklen_t addrlen);
 ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags, 
                     struct sockaddr* src_addr, socklen_t* addr_len );
 
-size_t ps_sendto(int sockfd, const void* buf, size_t len, int flags, 
+ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags, 
                     const struct sockaddr* dest_addr, socklen_t addrlen);
 
 int ps_close(int sockfd);
 ssize_t ps_send(int fd, const void* buf, size_t len, int flags);
-ssize_t ps_recv(int fd, void* buf, int len, int flags);
+ssize_t ps_recv(int fd, void* buf, size_t len, int flags);
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len);
 int ps_listen(int fd, int backlog);
 int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 int ps_get_fd_from_bitmap(void);
 int ps_set_fd_in_bitmap(int fd);
+int ps_to_user_fd(int fd);
+int ps_to_inner_fd(int fd);
+int ps_is_ustack_fd(int fd);
 
 #endif

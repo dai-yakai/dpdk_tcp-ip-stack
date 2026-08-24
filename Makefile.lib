@@ -1,0 +1,92 @@
+# For so.lib
+
+LIB = libustack.so
+
+COMMON_SRCS := \
+	src/ps_arp.c \
+	src/ps_icmp.c \
+	src/ps_udp.c \
+	src/ps_ringbuffer.c \
+	src/ps_api.c \
+	src/ps_malloc.c \
+	src/ps_tcp.c \
+	src/ps_epoll.c \
+	src/ps_dns.c \
+	src/ps_time_wheel.c \
+    src/ps_stack_runtime.c \
+    src/ps_read_env_val.c
+
+HOOK_SRCS := \
+	src/ps_preload.c
+
+LIB_SRCS := \
+	$(COMMON_SRCS) \
+	$(HOOK_SRCS)
+
+INCLUDES := -I$(CURDIR)/include -I$(CURDIR)/src
+
+CC ?= cc
+PKGCONF ?= pkg-config --define-prefix
+PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
+
+CFLAGS += -O3 -g -fPIC -D_GNU_SOURCE
+CFLAGS += $(INCLUDES)
+CFLAGS += -Wno-unused-function
+CFLAGS += -march=native
+CFLAGS += -Wno-address-of-packed-member
+
+LDFLAGS += -shared
+LDLIBS += -ldl -pthread
+
+ifneq ($(PC_FILE),)
+CFLAGS += $(shell $(PKGCONF) --cflags libdpdk)
+LDLIBS += $(shell $(PKGCONF) --libs libdpdk)
+else
+ifeq ($(RTE_SDK),)
+$(error "libdpdk.pc was not found and RTE_SDK is not set")
+endif
+
+RTE_TARGET ?= $(notdir $(abspath $(dir $(firstword $(wildcard $(RTE_SDK)/*/.config)))))
+
+RTE_BUILD := $(RTE_SDK)/$(RTE_TARGET)
+RTE_LIB := $(RTE_BUILD)/lib
+RTE_INC := $(RTE_BUILD)/include
+
+CFLAGS += -I$(RTE_INC)
+
+LDLIBS += -L$(RTE_LIB)
+LDLIBS += -Wl,-rpath,$(RTE_LIB)
+
+ifneq ($(wildcard $(RTE_LIB)/libdpdk.so),)
+LDLIBS += -Wl,--no-as-needed -ldpdk -lrte_mempool_ring -lrte_mempool -lrte_ring -Wl,--as-needed
+else
+RTE_SHARED_LIBS := $(patsubst lib%.so,-l%,$(notdir $(wildcard $(RTE_LIB)/librte_*.so)))
+LDLIBS += $(RTE_SHARED_LIBS)
+endif
+
+LDLIBS += -lnuma -ldl -pthread -lm
+endif
+
+.PHONY: all lib clean print
+
+all: lib
+
+lib: build/$(LIB)
+
+build/$(LIB): $(LIB_SRCS) Makefile.lib | build
+	$(CC) $(CFLAGS) $(LIB_SRCS) -o $@ $(LDFLAGS) $(LDLIBS)
+
+build:
+	@mkdir -p $@
+
+clean:
+	rm -f build/$(LIB)
+
+print:
+	@echo "PC_FILE=$(PC_FILE)"
+	@echo "RTE_SDK=$(RTE_SDK)"
+	@echo "RTE_TARGET=$(RTE_TARGET)"
+	@echo "LIB_SRCS=$(LIB_SRCS)"
+	@echo "CFLAGS=$(CFLAGS)"
+	@echo "LDFLAGS=$(LDFLAGS)"
+	@echo "LDLIBS=$(LDLIBS)"

@@ -8,7 +8,7 @@
 #include <rte_udp.h>
 #include <rte_ethdev.h>
 #include <rte_ring.h>
-#include <arpa/inet.h>
+// #include <arpa/inet.h>
 #include <stdio.h>
 #include <rte_malloc.h>
 #include <rte_errno.h>

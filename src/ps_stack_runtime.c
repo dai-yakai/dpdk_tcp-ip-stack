@@ -10,8 +10,6 @@
 
 #include "ps_arp.h"
 #include "ps_icmp.h"
-#include "ps_tool.h"
-#include "ps_timer.h"
 #include "ps_udp.h"
 #include "ps_ringbuffer.h"
 #include "ps_hook.h"
@@ -28,6 +26,8 @@ extern t_ps_local_host_link* lhost;
 extern t_ps_timer_wheel tcp_timer_wheel;
 extern t_ps_timer_wheel arp_timer_wheel;
 extern struct rte_mempool* tcp_mbuf_pool;
+extern int ps_parse_eal_args(const char *env, int *argc_out, char ***argv_out);
+extern void ps_free_eal_args(int argc, char **argv);
 
 extern int ps_app(void* arg);
 
@@ -74,6 +74,86 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
 
     rte_eth_promiscuous_enable(gDpdkPortId);
 }
+
+static struct rte_mempool* ps_init_dpdk_env(void){
+    printf("dpdk init begin\n");
+    const char *env = getenv("USTACK_EAL_ARGS");
+    int argc = 0;
+    char **argv = NULL;
+    if (ps_parse_eal_args(env, &argc, &argv) < 0) {
+        rte_exit(EXIT_FAILURE, "USTACK_EAL_ARGS is empty or invalid\n");
+    }
+    printf("dpdk init begin1\n");
+    if (rte_eal_init(argc, argv) < 0) {
+        rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
+    }
+    printf("dpdk init begin2\n");
+    // ps_free_eal_args(argc, argv);
+    
+    struct rte_mempool* mbuf_pool = rte_pktmbuf_pool_create("MBUF_POOL", NUM_MBUFS, 0, 0, RTE_MBUF_DEFAULT_BUF_SIZE, rte_socket_id());
+    if (mbuf_pool == NULL){
+        rte_exit(EXIT_FAILURE, "Error with mbuf pool creation\n");
+    }
+
+    rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
+    ps_init_port(mbuf_pool);
+    
+
+    // init tcp timer
+    ps_timer_wheel_init(&tcp_timer_wheel);
+    tcp_mbuf_pool = mbuf_pool;
+    // init arp timer
+    ps_timer_node_init(&arp_timer_wheel_node, ps_arp_timeout, mbuf_pool);
+
+    // init ringbuffer
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    if (ring == NULL){
+        rte_exit(EXIT_FAILURE, "get ring failed\n");
+    }
+    if (ring->in_ring == NULL){
+        ring->in_ring = rte_ring_create("in ring", RING_SIZE, rte_socket_id(),
+                                RING_F_SP_ENQ);
+        printf("ring: %p, ring->in_ring: %p\n", ring, ring->in_ring);
+    }
+    if (ring->out_ring == NULL){
+        ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(),
+                                 RING_F_SC_DEQ);
+    }
+    // init lhost
+    lhost = rte_malloc("lhost", sizeof(t_ps_local_host_link), 0);
+
+    return mbuf_pool;
+}
+
+static int ps_rx_tx_process(void* arg){
+    struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
+    (void)mbuf_pool;
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    while(1){
+        // rx
+        struct rte_mbuf* rx_pkts[BURST_SIZE];
+        unsigned num_recv = rte_eth_rx_burst(gDpdkPortId, 0, rx_pkts, BURST_SIZE);
+        
+        if (num_recv > BURST_SIZE){
+            rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
+        }else if (num_recv > 0){
+            rte_ring_sp_enqueue_burst(ring->in_ring, (void**)rx_pkts, num_recv, NULL);
+        }
+
+        // tx
+        struct rte_mbuf* tx_pkts[BURST_SIZE];
+        unsigned num_tx = rte_ring_sc_dequeue_burst(ring->out_ring, (void**)tx_pkts, BURST_SIZE, NULL);
+        if (num_tx > 0){
+            rte_eth_tx_burst(gDpdkPortId, 0, tx_pkts, num_tx);
+
+            unsigned i = 0;
+            for (i = 0; i < num_tx; i++){
+                PS_PKTMBUF_FREE(tx_pkts[i]);
+            }
+        }
+    }
+}
+
 
 static int ps_packet_process(void* arg){
     struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
@@ -127,74 +207,21 @@ static int ps_packet_process(void* arg){
     return 0;
 }
 
-int main(int argc, char* argv[]){
-    if (rte_eal_init(argc, argv) < 0) {
-        rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
-    }
-
-    struct rte_mempool* mbuf_pool = rte_pktmbuf_pool_create("MBUF_POOL", NUM_MBUFS, 0, 0, RTE_MBUF_DEFAULT_BUF_SIZE, rte_socket_id());
-    if (mbuf_pool == NULL){
-        rte_exit(EXIT_FAILURE, "Error with mbuf pool creation\n");
-    }
-
-    rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
-    ps_init_port(mbuf_pool);
-    
-
-    // init tcp timer
-    ps_timer_wheel_init(&tcp_timer_wheel);
-    tcp_mbuf_pool = mbuf_pool;
-    // init arp timer
-    ps_timer_node_init(&arp_timer_wheel_node, ps_arp_timeout, mbuf_pool);
-
-    // init ringbuffer
-    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-    if (ring == NULL){
-        rte_exit(EXIT_FAILURE, "get ring failed\n");
-    }
-    if (ring->in_ring == NULL){
-        ring->in_ring = rte_ring_create("in ring", RING_SIZE, rte_socket_id(),
-                                RING_F_SP_ENQ);
-    }
-    if (ring->out_ring == NULL){
-        ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(),
-                                 RING_F_SC_DEQ);
-    }
-    // init lhost
-    lhost = rte_malloc("lhost", sizeof(t_ps_local_host_link), 0);
+int ps_stack_runtime(){
+    struct rte_mempool* mbuf_pool = ps_init_dpdk_env();
+    printf("dpdk init success\n");
 
     // mult thread
     unsigned lcore_id = rte_lcore_id();
+
+    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    rte_eal_remote_launch(ps_rx_tx_process, mbuf_pool, lcore_id);
+    
     lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
     rte_eal_remote_launch(ps_packet_process, mbuf_pool, lcore_id);
     
-    lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
-    rte_eal_remote_launch(ps_app, mbuf_pool, lcore_id);
-
-    // main loop
-    while(1){
-        // rx
-        struct rte_mbuf* rx_pkts[BURST_SIZE];
-        unsigned num_recv = rte_eth_rx_burst(gDpdkPortId, 0, rx_pkts, BURST_SIZE);
-        
-        if (num_recv > BURST_SIZE){
-            rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
-        }else if (num_recv > 0){
-            rte_ring_sp_enqueue_burst(ring->in_ring, (void**)rx_pkts, num_recv, NULL);
-        }
-
-        // tx
-        struct rte_mbuf* tx_pkts[BURST_SIZE];
-        unsigned num_tx = rte_ring_sc_dequeue_burst(ring->out_ring, (void**)tx_pkts, BURST_SIZE, NULL);
-        if (num_tx > 0){
-            rte_eth_tx_burst(gDpdkPortId, 0, tx_pkts, num_tx);
-
-            unsigned i = 0;
-            for (i = 0; i < num_tx; i++){
-                PS_PKTMBUF_FREE(tx_pkts[i]);
-            }
-        }
-    }
+    // lcore_id = rte_get_next_lcore(lcore_id, 1, 0);
+    // rte_eal_remote_launch(ps_app, mbuf_pool, lcore_id);
 
     return 0;
 }

@@ -7,7 +7,7 @@
 #include <rte_ip.h>
 #include <rte_udp.h>
 #include <rte_ethdev.h>
-#include <arpa/inet.h>
+// #include <arpa/inet.h>
 #include <stdio.h>
 #include <rte_malloc.h>
 

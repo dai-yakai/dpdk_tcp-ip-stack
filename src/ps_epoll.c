@@ -1,4 +1,5 @@
 #include "ps_epoll.h"
+#include "ps_api.h"
 
 int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
     /**
@@ -89,7 +90,9 @@ int ps_epoll_create(int size){
 }
 
 static struct eventpoll* ps_search_eventpoll_by_epfd(int epfd){
-    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    epfd = ps_to_inner_fd(epfd);
+	
+	t_ps_tcp_table* table = ps_get_tcp_table_instance();
     struct eventpoll* event;
 
     for (event = table->epoll_set->head; event != NULL; event = event->next){
@@ -102,8 +105,8 @@ static struct eventpoll* ps_search_eventpoll_by_epfd(int epfd){
 }
 
 
-int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
-    struct eventpoll* ep = ps_search_eventpoll_by_epfd(epfd);
+int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){	
+	struct eventpoll* ep = ps_search_eventpoll_by_epfd(epfd);
     if (!ep || (!event && op != EPOLL_CTL_DEL)) {
 		rte_errno = -EINVAL;
 		return -1;
@@ -201,6 +204,7 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 int ps_epoll_wait(int epfd, struct epoll_event *events,
     int maxevents, int timeout){
 
+	epfd = ps_to_inner_fd(epfd);
     // copy from ready dequeue to events
     // nready ++
 
