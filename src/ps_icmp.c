@@ -58,3 +58,24 @@ int ps_encode_icmp_pkt(uint8_t* msg, uint8_t* src_mac,
 
     return 0;
 }
+
+void ps_icmp_process_pkt(struct rte_mempool* mbuf_pool, struct rte_mbuf* pkt){
+    struct rte_ether_hdr* eth_hdr = rte_pktmbuf_mtod(pkt, struct rte_ether_hdr*);
+    struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(pkt, struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+    struct rte_icmp_hdr* icmp_hdr = (struct rte_icmp_hdr*)(ipv4_hdr + 1);
+    
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+    
+    if (icmp_hdr->icmp_type == RTE_IP_ICMP_ECHO_REQUEST){
+        // struct in_addr addr;
+        // addr.s_addr = ipv4_hdr->dst_addr;
+        // printf("icmp src: %s: %d\n", inet_ntoa(addr), ntohs(ipv4_hdr->dst_addr));
+        // addr.s_addr = ipv4_hdr->src_addr;
+        // printf("icmp dst: %s: %d\n", inet_ntoa(addr), ntohs(ipv4_hdr->src_addr));
+
+        struct rte_mbuf* mbuf = ps_send_icmp(mbuf_pool, gSrcMac, eth_hdr->s_addr.addr_bytes, 
+            ipv4_hdr->dst_addr, ipv4_hdr->src_addr, icmp_hdr->icmp_ident, icmp_hdr->icmp_seq_nb);
+ 
+        rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&mbuf, 1, NULL);
+    }
+}

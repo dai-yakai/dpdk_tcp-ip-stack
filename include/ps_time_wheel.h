@@ -32,13 +32,13 @@ typedef struct s_ps_timer_node {
     uint32_t slot;
     int active;
 
-    struct s_ps_timer_node *next;
-    struct s_ps_timer_node *prev;
+    struct s_ps_timer_node* next;
+    struct s_ps_timer_node* prev;
 } t_ps_timer_node;
 
 typedef struct s_ps_timer_wheel {
     uint64_t current_tick;
-    t_ps_timer_node *slots[PS_TIMER_WHEEL_SIZE];
+    t_ps_timer_node* slots[PS_TIMER_WHEEL_SIZE];
 } t_ps_timer_wheel;
 
 void ps_timer_wheel_init(t_ps_timer_wheel *wheel);

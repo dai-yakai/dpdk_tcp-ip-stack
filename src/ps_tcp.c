@@ -2,10 +2,10 @@
 
 t_ps_tcp_table* tcp_table_inst = NULL;
 t_ps_timer_wheel tcp_timer_wheel;
+t_ps_timer_wheel arp_timer_wheel;
 struct rte_mempool* tcp_mbuf_pool = NULL;
 
 static uint32_t tcp_ring_id = 0;
-struct rte_timer time_wait_timer;
 
 
 //////////////////////////////////////////////////////////////////////

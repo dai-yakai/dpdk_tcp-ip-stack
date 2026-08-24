@@ -14,12 +14,21 @@
 
 #include "ps_link.h"
 #include "ps_malloc.h"
+#include "ps_ringbuffer.h"
+#include "ps_time_wheel.h"
 
 #define ARP_ENTRY_STATUS_DYMANIC 1
 #define ARP_ENTRY_STATUS_STATIC  2
 #define ARP_ENTRY_STATUS_INCOMPLETE 3
 
 #define TIMER_RESOLUTION_CYCLES  2000000000000ULL        // 2ms * 100,000
+
+#define PS_ARP_INTERVAL_MS  2000
+
+extern const char* gDPDKListenIp_uint32;
+extern uint8_t gSrcMac[RTE_ETHER_ADDR_LEN];
+extern t_ps_timer_wheel arp_timer_wheel;
+extern t_ps_timer_node arp_timer_wheel_node;
 
 static const uint8_t broadcast_mac[RTE_ETHER_ADDR_LEN] = {
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff
@@ -58,4 +67,7 @@ struct rte_mbuf* ps_send_arp_broadcase(struct rte_mempool* mbuf_pool, int opcode
 
 int ps_encode_arp_pkt_broadcase(uint8_t* msg, int opcode, uint8_t* src_mac, 
     uint32_t sip, uint32_t dip);
+
+int ps_arp_process(struct rte_mempool* mbuf_pool, struct rte_mbuf* pkt);
+void ps_arp_timeout(void *arg);
 #endif

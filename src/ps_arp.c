@@ -2,6 +2,8 @@
 
 // arp table is singleton
 t_ps_arp_table* global_arp_table = NULL;
+t_ps_timer_wheel arp_timer_wheel;
+t_ps_timer_node arp_timer_wheel_node;
 
 // get mac according ip addr.
 uint8_t* ps_ip_get_mac(uint32_t ip){
@@ -145,3 +147,67 @@ struct rte_mbuf* ps_send_arp_broadcase(struct rte_mempool* mbuf_pool, int opcode
     return mbuf;
 }
 
+
+int ps_arp_process(struct rte_mempool* mbuf_pool, struct rte_mbuf* pkt){
+    struct rte_arp_hdr* arp_hdr = rte_pktmbuf_mtod_offset(pkt, struct rte_arp_hdr*, sizeof(struct rte_ether_hdr));
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+
+    struct in_addr addr;
+    addr.s_addr = arp_hdr->arp_data.arp_sip;
+    addr.s_addr = arp_hdr->arp_data.arp_tip;
+
+    inet_pton(AF_INET, gDPDKListenIp_uint32, &addr);
+    
+    if (arp_hdr->arp_data.arp_tip == addr.s_addr){
+        uint16_t opcode = rte_be_to_cpu_16(arp_hdr->arp_opcode);
+        if (opcode == RTE_ARP_OP_REQUEST){
+            struct rte_mbuf* arp_buf = ps_send_arp(mbuf_pool, RTE_ARP_OP_REPLY, gSrcMac, arp_hdr->arp_data.arp_sha.addr_bytes, 
+                arp_hdr->arp_data.arp_tip, arp_hdr->arp_data.arp_sip);
+            rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
+        } else if (opcode == RTE_ARP_OP_REPLY){
+            t_ps_arp_table* table = ps_arp_table_instance();
+            t_ps_arp_entry* entry = table->head;
+            for (entry = table->head; entry != NULL; entry = entry->next){
+                if (entry->ip == arp_hdr->arp_data.arp_sip){
+                    rte_memcpy(entry->mac, arp_hdr->arp_data.arp_sha.addr_bytes, RTE_ETHER_ADDR_LEN);
+                    entry->status = ARP_ENTRY_STATUS_DYMANIC;
+                }
+            }
+        } 
+    }
+
+    return 0;
+}
+
+extern t_ps_timer_wheel tcp_timer_wheel;
+void ps_arp_timeout(void *arg){
+    struct rte_mempool* mbuf_pool = (struct rte_mempool*)arg;
+    t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+
+    int i = 0;
+    struct in_addr addr;
+    inet_pton(AF_INET, gDPDKListenIp_uint32, &addr);
+    
+    for (i = 1; i <= 254; i++){
+        uint32_t dsip = (addr.s_addr & 0x00FFFFFF) | (0xFF000000 & (i << 24));
+        uint8_t* dstmac = ps_ip_get_mac(dsip);
+        struct rte_mbuf* arp_buf;
+        if (dstmac == NULL){
+            // broadcase arp pkt
+            // ARP_HDR   FF:FF:FF:FF:FF:FF
+            // ETHER     00:00:00:00:00:00
+            arp_buf = ps_send_arp_broadcase(mbuf_pool, RTE_ARP_OP_REQUEST, gSrcMac, 
+                    addr.s_addr, dsip);
+        }else {
+            arp_buf = ps_send_arp(mbuf_pool, RTE_ARP_OP_REQUEST, gSrcMac, dstmac, 
+                    addr.s_addr, dsip);
+        }
+
+        // rte_eth_tx_burst(gDpdkPortId, 0, &arp_buf, 1);
+        rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
+    }
+
+    ps_timer_mod(&tcp_timer_wheel, &arp_timer_wheel_node, PS_ARP_INTERVAL_MS);
+
+    return;
+}

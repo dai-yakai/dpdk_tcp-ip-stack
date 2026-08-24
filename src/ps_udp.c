@@ -1,4 +1,5 @@
 #include "ps_udp.h"
+#include "ps_dns.h"
 
 extern t_ps_local_host_link* lhost;
 
@@ -76,34 +77,32 @@ int ps_udp_process(void* arg){
     struct rte_udp_hdr* udp_hdr = 
         (struct rte_udp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
     
-    struct in_addr addr;
-    addr.s_addr = ipv4_hdr->src_addr;
+    // process DNS
+    if (ntohs(udp_hdr->dst_port) == 53)    ps_dns_process(udp_mbuf);
 
-    unsigned dst_port = ntohs(udp_hdr->dst_port);
-    if (dst_port == 8888){
-        printf("udp-->sip: %s\n", inet_ntoa(addr));
+    // struct in_addr addr;
+    // addr.s_addr = ipv4_hdr->src_addr;
 
-        addr.s_addr = ipv4_hdr->dst_addr;
-        printf("udp-->dip: %s\n", inet_ntoa(addr));
-        printf("udp-->dport:%d\n", ntohs(udp_hdr->dst_port));
-        printf("udp-->data: %s\n", (uint8_t*)(udp_hdr + 1));
+    // unsigned dst_port = ntohs(udp_hdr->dst_port);
+    // if (dst_port == 8888){
+    //     printf("udp-->sip: %s\n", inet_ntoa(addr));
+
+    //     addr.s_addr = ipv4_hdr->dst_addr;
+    //     printf("udp-->dip: %s\n", inet_ntoa(addr));
+    //     printf("udp-->dport:%d\n", ntohs(udp_hdr->dst_port));
+    //     printf("udp-->data: %s\n", (uint8_t*)(udp_hdr + 1));
         
-        t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
-        if(local_host == NULL){
-            printf("local_host\n");
-        }
-    }
+    //     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
+    //     if(local_host == NULL){
+    //         printf("local_host\n");
+    //     }
+    // }
 
     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
     if(local_host == NULL){
         PS_PKTMBUF_FREE(udp_mbuf);
         return -1;
     }
-
-#if ENABLE_KNI_APP
-
-#endif
-
 
     struct s_ps_udp_offload* offload = rte_malloc("offload", sizeof(t_ps_offload), 0);
     if (offload == NULL){
