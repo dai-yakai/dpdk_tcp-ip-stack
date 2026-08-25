@@ -6,10 +6,15 @@
 #include <time.h>
 #include <rte_eal.h>
 #include <assert.h>
+#include <sys/eventfd.h>
 
 #include "ps_rbtree.h"
-// #include "ps_queue.h"
 #include "ps_api.h"
+
+// extern int (*libc_epoll_create1)(int);
+// extern int (*libc_eventfd)(unsigned int, int);
+// extern int (*libc_epoll_ctl)(int, int, int, struct epoll_event *);
+// extern ssize_t (*write)(int fd, const void *buf, size_t count);
 
 enum EPOLL_EVENTS {
 	EPOLLNONE 	= 0x0000,
@@ -28,6 +33,12 @@ enum EPOLL_EVENTS {
 	EPOLLET 	= (1 << 31)
 };
 
+enum
+  {
+    EPOLL_CLOEXEC = 02000000
+#define EPOLL_CLOEXEC EPOLL_CLOEXEC
+  };
+
 #define EPOLL_CTL_ADD	1
 #define EPOLL_CTL_DEL	2
 #define EPOLL_CTL_MOD	3
@@ -42,14 +53,15 @@ typedef union epoll_data {
 struct epoll_event {
 	uint32_t events;
 	epoll_data_t data;
-};
+}__attribute__((__packed__));
 
 struct epitem {
 	RB_ENTRY(epitem) rbn;
 	LIST_ENTRY(epitem) rdlink;
 	int rdy; //exist in list 
 	
-	int sockfd;
+	int sockfd;	// innerfd
+	int userfd;	// userfd
 	struct epoll_event event; 
 };
 
@@ -67,7 +79,9 @@ typedef struct _epoll_rb_socket ep_rb_tree;
 
 
 struct eventpoll {
-    int fd;
+    int fd;					// ustack fd
+	int real_epoll_fd;		// linux kernal fd
+	int wake_fd;			// eventfd
 
 	ep_rb_tree rbr;
 	int rbcnt;

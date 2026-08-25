@@ -171,6 +171,8 @@ typedef struct s_ps_tcp_ctl_block{
     t_ps_timer_node retransmit_timer;
     uint32_t rto_ms;
     uint8_t retransmit_count;
+
+    int non_block;
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{
@@ -249,5 +251,5 @@ void ps_tcp_keepalive_timeout(void* arg);
 void ps_tcp_retransmit_timeout(void* arg);
 void ps_tcp_time_wait_timeout(void* arg);
 void ps_tcp_persist_timeout(void* arg);
-
+void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block);
 #endif

@@ -4,7 +4,7 @@
 #include "ps_preload.h"
 
 #define DEFAULT_FD  3
-#define PS_FD_BASE 100000
+#define PS_FD_BASE 1000
 
 t_ps_local_host_link* lhost;
 unsigned char ps_fd_table[MAX_FD] = {0};
@@ -25,8 +25,8 @@ void ps_print_host_info(t_ps_local_host* host){
 int ps_get_fd_from_bitmap(void){
     int fd = DEFAULT_FD;
     for (; fd < MAX_FD; fd++){
-        if ((ps_fd_table[fd/8] & (0x1 << (1 % 8))) == 0){
-            ps_fd_table[fd/8] |= (0x1 << (1 % 8));
+        if ((ps_fd_table[fd/8] & (0x1 << (fd % 8))) == 0){
+            ps_fd_table[fd/8] |= (0x1 << (fd % 8));
             return fd;
         }
     }
@@ -35,13 +35,13 @@ int ps_get_fd_from_bitmap(void){
 
 int ps_set_fd_in_bitmap(int fd){
     if (fd >= MAX_FD)   return -1;
-    ps_fd_table[fd/8] &= ~(0x1 << (1 % 8));
+    ps_fd_table[fd/8] &= ~(0x1 << (fd % 8));
 
     return 0;
 }
 
 int ps_is_ustack_fd(int fd){
-    return fd > PS_FD_BASE;
+    return fd >= PS_FD_BASE;
 }
 
 int ps_to_inner_fd(int fd){
@@ -135,7 +135,7 @@ int ps_socket(int domain, int type, int protocal){
     (void)domain;
     (void)protocal;
 
-    printf("ps_socket\n");
+    // printf("ps_socket\n");
     int fd = ps_get_fd_from_bitmap();
     if (type == SOCK_DGRAM){
         // UDP
@@ -173,6 +173,7 @@ int ps_socket(int domain, int type, int protocal){
         t_ps_tcp_ctl_block* block = ps_create_ctrl_block(0, 0, 0, 0);
         block->fd = fd;
     }
+    
     return fd;
 }
 
@@ -195,6 +196,9 @@ int ps_bind(int sockfd, const struct sockaddr* addr, socklen_t addrlen){
         rte_memcpy(&block->dip, &laddr->sin_addr.s_addr, sizeof(uint32_t));
         rte_memcpy(block->localmac, gSrcMac, RTE_ETHER_ADDR_LEN);
         block->status = PS_STATUS_CLOSED;
+
+        struct in_addr saddr = {.s_addr = block->sip};
+        // printf("[PS_BIND]block->dip:%s, dport:%d\n", inet_ntoa(saddr), block->dport);
     }
 
     return 0;
@@ -210,6 +214,7 @@ int ps_listen(int fd, int backlog){
     }
 
     if (block->proto == IPPROTO_TCP){
+        
         block->status = PS_STATUS_LISTEN;
     }
 
@@ -241,15 +246,22 @@ int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
         t_ps_tcp_ctl_block* accept_block = ps_get_accpet_block(block->dport);
         pthread_mutex_lock(&block->mutex);
         while((accept_block = ps_get_accpet_block(block->dport)) == NULL){
+            if (block->non_block){
+                pthread_mutex_unlock(&block->mutex);
+                errno = EAGAIN;
+                return -1;
+            }
             pthread_cond_wait(&block->cond, &block->mutex);
         }
         pthread_mutex_unlock(&block->mutex);
 
         accept_block->fd = ps_get_fd_from_bitmap();
         struct sockaddr_in* saddr = (struct sockaddr_in*)addr;
+        saddr->sin_family = AF_INET;
         saddr->sin_port = accept_block->dport;
         rte_memcpy(&saddr->sin_addr.s_addr, &accept_block->dip, sizeof(uint32_t));
-    
+        *addr_len = sizeof(struct sockaddr_in);
+        
         // printf("ps_accept return fd: %d\n", accept_block->fd);
         return accept_block->fd;
     }
@@ -342,13 +354,17 @@ ssize_t ps_recv(int fd, void* buf, size_t len, int flags){
 
     if (block->proto == IPPROTO_TCP){
         t_ps_tcp_fragment* fragment = NULL;
-        // nb_recv = rte_ring_mc_dequeue(block->recv_buffer, (void**)&fragment);
         
         pthread_mutex_lock(&block->mutex);
         while ((nb_recv = rte_ring_mc_dequeue(block->recv_buffer, (void**)&fragment)) < 0){
             if (block->status == PS_STATUS_CLOSE_WAIT || block->status == PS_STATUS_CLOSED){
                 pthread_mutex_unlock(&block->mutex);
                 return 0;
+            }
+            if (block->non_block){
+                pthread_mutex_unlock(&block->mutex);
+                errno = EAGAIN;
+                return -1;
             }
             pthread_cond_wait(&block->cond, &block->mutex);
         }
@@ -361,7 +377,7 @@ ssize_t ps_recv(int fd, void* buf, size_t len, int flags){
                 fragment->data[i] = fragment->data[len + i];
             }
             fragment->data_len -= len;
-            length = fragment->data_len;
+            length = len;
 
             rte_ring_mp_enqueue(block->recv_buffer, (void*)fragment);
         } else if (fragment->data_len == 0){
@@ -554,10 +570,8 @@ int ps_close(int sockfd){
 
             fin_fragment->data_off = 0x50;
 
-            printf("set last ack\n");
             rte_ring_mp_enqueue(block->send_buffer, (void*)fin_fragment);
             block->status = PS_STATUS_LAST_ACK;
-            ps_set_fd_in_bitmap(sockfd);
         } else if (block->status == PS_STATUS_ESTABLISHED){
             // client ----> active close
             t_ps_tcp_fragment* fin_fragment = rte_malloc("fin fragment", sizeof(t_ps_tcp_fragment), 0);
@@ -580,9 +594,10 @@ int ps_close(int sockfd){
             block->status = PS_STATUS_FIN_WAIT1;
         } else{
             // create in socket
-            t_ps_tcp_table* table = ps_get_tcp_table_instance();
-            LL_DELETE(table->tcp_block_link, block);
-            rte_free(block);
+            // t_ps_tcp_table* table = ps_get_tcp_table_instance();
+            // LL_DELETE(table->tcp_block_link, block);
+            // rte_free(block);
+            ps_tcp_destroy_block(block);
         }
         
     }

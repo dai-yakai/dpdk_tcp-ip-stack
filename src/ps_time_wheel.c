@@ -25,9 +25,6 @@ void ps_timer_node_init(t_ps_timer_node *node, void (*cb)(void *), void *arg){
 }
 
 void ps_timer_del(t_ps_timer_wheel *wheel, t_ps_timer_node *node){
-    // printf("ps_timer_del node: %p\n", node);
-
-
     if (!node->active) {
         return;
     }
@@ -50,15 +47,6 @@ void ps_timer_del(t_ps_timer_wheel *wheel, t_ps_timer_node *node){
 void ps_timer_add_abs(t_ps_timer_wheel *wheel, t_ps_timer_node *node, uint64_t expires){
     uint32_t slot = expires % PS_TIMER_WHEEL_SIZE;
     
-    // printf("add_abs node=%p now=%lu current=%lu expires=%lu slot=%u active=%d old_slot=%u\n",
-    //     node,
-    //     ps_timer_now_tick(),
-    //     wheel->current_tick,
-    //     expires,
-    //     slot,
-    //     node->active,
-    //     node->slot);
-    
     if (node->active) {
         ps_timer_del(wheel, node);
     }
@@ -78,7 +66,6 @@ void ps_timer_add_abs(t_ps_timer_wheel *wheel, t_ps_timer_node *node, uint64_t e
 }
 
 void ps_timer_mod(t_ps_timer_wheel *wheel, t_ps_timer_node *node, uint64_t delay_ms){
-    // printf("ps_timer_mod, node: %p, delay: %ld\n", node, delay_ms);
     uint64_t expires = ps_timer_now_tick() + ps_timer_ms_to_tick(delay_ms);
 
     ps_timer_add_abs(wheel, node, expires);

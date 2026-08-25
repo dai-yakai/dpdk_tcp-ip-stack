@@ -144,10 +144,15 @@ static int ps_rx_tx_process(void* arg){
         struct rte_mbuf* tx_pkts[BURST_SIZE];
         unsigned num_tx = rte_ring_sc_dequeue_burst(ring->out_ring, (void**)tx_pkts, BURST_SIZE, NULL);
         if (num_tx > 0){
-            rte_eth_tx_burst(gDpdkPortId, 0, tx_pkts, num_tx);
+            unsigned sent = rte_eth_tx_burst(gDpdkPortId, 0, tx_pkts, num_tx);
+
+            if (sent != num_tx) {
+                printf("[TX_PARTIAL] want=%u sent=%u drop=%u\n",
+                    num_tx, sent, num_tx - sent);
+            }
 
             unsigned i = 0;
-            for (i = 0; i < num_tx; i++){
+            for (i = sent; i < num_tx; i++){
                 PS_PKTMBUF_FREE(tx_pkts[i]);
             }
         }

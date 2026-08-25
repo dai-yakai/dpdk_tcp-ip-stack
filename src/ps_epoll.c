@@ -1,5 +1,6 @@
 #include "ps_epoll.h"
 #include "ps_api.h"
+#include "ps_preload.h"
 
 int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
     /**
@@ -9,26 +10,32 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 	tmp.sockfd = sockid;
 	struct epitem *epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
 	if (!epi) {
-        printf("rbtree not exist: %d, sockfd: %d\n", ep->fd, sockid);
-		assert(0);
+		t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)ps_get_hostinfo_from_fd(sockid);
+        if (block) {
+            block->pending_events |= event;
+            return 0;
+        }
+
+		return -1;
 	}
+	pthread_spin_lock(&ep->lock);
 	if (epi->rdy) {
 		epi->event.events |= event;
+		pthread_spin_unlock(&ep->lock);
+		
+		uint64_t one = 1;
+		libc_write(ep->wake_fd, &one, sizeof(one));
 		return 1;
 	} 
-
-	printf("epoll_event_callback --> %d\n", epi->sockfd);
 	
-	pthread_spin_lock(&ep->lock);
 	epi->rdy = 1;
 	LIST_INSERT_HEAD(&ep->rdlist, epi, rdlink);
 	ep->rdnum ++;
 	pthread_spin_unlock(&ep->lock);
 
-	pthread_mutex_lock(&ep->cdmtx);
+	uint64_t one = 1;
+	libc_write(ep->wake_fd, &one, sizeof(one));
 
-	pthread_cond_signal(&ep->cond);
-	pthread_mutex_unlock(&ep->cdmtx);
 	return 0;
 }
 
@@ -46,13 +53,40 @@ int ps_epoll_create(int size){
 	}
     memset(ep, 0, sizeof(struct eventpoll));
 
+	ep->real_epoll_fd = libc_epoll_create1(EPOLL_CLOEXEC);
+	if (ep->real_epoll_fd < 0) {
+        rte_free(ep);
+        ps_set_fd_in_bitmap(epfd);
+        return -1;
+    }
+	ep->wake_fd = libc_eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+	if (ep->wake_fd < 0) {
+        libc_close(ep->real_epoll_fd);
+        rte_free(ep);
+        ps_set_fd_in_bitmap(epfd);
+        return -1;
+    }
+
+	struct epoll_event ev;
+	memset(&ev, 0, sizeof(struct epoll_event));
+	ev.events = EPOLLIN;
+	ev.data.fd = ep->wake_fd;
+	if (libc_epoll_ctl(ep->real_epoll_fd, EPOLL_CTL_ADD,
+                       ep->wake_fd, &ev) < 0) {
+        libc_close(ep->wake_fd);
+        libc_close(ep->real_epoll_fd);
+        rte_free(ep);
+        ps_set_fd_in_bitmap(epfd);
+        return -1;
+    }
+
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     
     ep->fd = epfd;
 	ep->rbcnt = 0;
 	RB_INIT(&ep->rbr);
 	LIST_INIT(&ep->rdlist);
-    printf("epfd add: %d\n", epfd);
+    // printf("epfd add: %d\n", epfd);
     LL_ADD(table->epoll_set, ep);
 
 	if (pthread_mutex_init(&ep->mtx, NULL)) {
@@ -90,8 +124,6 @@ int ps_epoll_create(int size){
 }
 
 static struct eventpoll* ps_search_eventpoll_by_epfd(int epfd){
-    epfd = ps_to_inner_fd(epfd);
-	
 	t_ps_tcp_table* table = ps_get_tcp_table_instance();
     struct eventpoll* event;
 
@@ -112,8 +144,14 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		return -1;
 	}
 
-	if (op == EPOLL_CTL_ADD) {
+	if (!ps_is_ustack_fd(fd)){
+		return libc_epoll_ctl(ep->real_epoll_fd, op, fd, event);
+	}
 
+	// pstack inner fd
+	fd = ps_to_inner_fd(fd);
+
+	if (op == EPOLL_CTL_ADD) {
 		pthread_mutex_lock(&ep->mtx);
 
 		struct epitem tmp;
@@ -138,7 +176,7 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		epi = RB_INSERT(_epoll_rb_socket, &ep->rbr, epi);
 		assert(epi == NULL);
 		ep->rbcnt ++;
-		printf("epfd: %d, epi add: %d\n", epfd, fd);
+		// printf("epfd: %d, epi add: %d\n", epfd, fd);
 		pthread_mutex_unlock(&ep->mtx);
 
         t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
@@ -156,7 +194,6 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
         }
 
 	} else if (op == EPOLL_CTL_DEL) {
-
 		pthread_mutex_lock(&ep->mtx);
 
 		struct epitem tmp;
@@ -166,6 +203,17 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 			pthread_mutex_unlock(&ep->mtx);
 			return -1;
 		}
+
+		pthread_spin_lock(&ep->lock);
+		if (epi->rdy) {
+			LIST_REMOVE(epi, rdlink);
+			epi->rdy = 0;
+
+			if (ep->rdnum > 0) {
+				ep->rdnum--;
+			}
+		}
+		pthread_spin_unlock(&ep->lock);
 		
 		epi = RB_REMOVE(_epoll_rb_socket, &ep->rbr, epi);
 		
@@ -175,11 +223,9 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		}
 
 		ep->rbcnt --;
-		printf("ps_epoll_ctl: delete %p\n", epi);
 		rte_free(epi);
 		
 		pthread_mutex_unlock(&ep->mtx);
-
 	} else if (op == EPOLL_CTL_MOD) {
 
 		struct epitem tmp;
@@ -201,12 +247,27 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 	return 0;
 }
 
+static int ps_epoll_wait_ustack(struct eventpoll *ep, struct epoll_event* events, int maxevents){
+	int cnt = 0;
+
+	pthread_spin_lock(&ep->lock);
+	while(cnt < maxevents && !LIST_EMPTY(&ep->rdlist)){
+		struct epitem* epi = LIST_FIRST(&ep->rdlist);
+		LIST_REMOVE(epi, rdlink);
+
+		epi->rdy = 0;
+		memcpy(&events[cnt], &epi->event, sizeof(struct epoll_event));
+	
+		cnt++;
+		ep->rdnum--;
+	}
+	pthread_spin_unlock(&ep->lock);
+
+	return cnt;
+}
+
 int ps_epoll_wait(int epfd, struct epoll_event *events,
     int maxevents, int timeout){
-
-	epfd = ps_to_inner_fd(epfd);
-    // copy from ready dequeue to events
-    // nready ++
 
 	struct eventpoll* ep = ps_search_eventpoll_by_epfd(epfd);
 	if (!ep || !events || maxevents <= 0) {
@@ -214,81 +275,123 @@ int ps_epoll_wait(int epfd, struct epoll_event *events,
 		return -1;
 	}
 
-	if (pthread_mutex_lock(&ep->cdmtx)) {
-		if (rte_errno == EDEADLK) {
-			printf("epoll lock blocked\n");
-		}
-	}
+	int cnt = ps_epoll_wait_ustack(ep, events, maxevents);
+    if (cnt > 0) {
+        return cnt;
+    }
 
-	
-	while (ep->rdnum == 0 && timeout != 0) {
+	struct epoll_event real_events[64];
+    int real_max = maxevents < 64 ? maxevents : 64;
 
-		ep->waiting = 1;
-		if (timeout > 0) {
+	int n = libc_epoll_wait(ep->real_epoll_fd, real_events, real_max, timeout);
+	if (n <= 0) {
+        return n;
+    }
 
-			struct timespec deadline;
+	cnt = 0;
+	for (int i = 0; i < n && cnt < maxevents; i++) {
+        if (real_events[i].data.fd == ep->wake_fd) {
+            uint64_t val;
+            while (libc_read(ep->wake_fd, &val, sizeof(val)) > 0) {
+            }
 
-			clock_gettime(CLOCK_REALTIME, &deadline);
-			if (timeout >= 1000) {
-				int sec;
-				sec = timeout / 1000;
-				deadline.tv_sec += sec;
-				timeout -= sec * 1000;
-			}
-
-			deadline.tv_nsec += timeout * 1000000;
-
-			if (deadline.tv_nsec >= 1000000000) {
-				deadline.tv_sec++;
-				deadline.tv_nsec -= 1000000000;
-			}
-
-			int ret = pthread_cond_timedwait(&ep->cond, &ep->cdmtx, &deadline);
-			if (ret && ret != ETIMEDOUT) {
-				printf("pthread_cond_timewait\n");
-				
-				pthread_mutex_unlock(&ep->cdmtx);
-				
-				return -1;
-			}
-			timeout = 0;
-		} else if (timeout < 0) {
-
-			int ret = pthread_cond_wait(&ep->cond, &ep->cdmtx);
-			if (ret) {
-				printf("pthread_cond_wait\n");
-				pthread_mutex_unlock(&ep->cdmtx);
-
-				return -1;
-			}
-		}
-		ep->waiting = 0; 
-
-	}
-
-	pthread_mutex_unlock(&ep->cdmtx);
-
-	pthread_spin_lock(&ep->lock);
-
-	int cnt = 0;
-	int num = (ep->rdnum > maxevents ? maxevents : ep->rdnum);
-	int i = 0;
-	
-	while (num != 0 && !LIST_EMPTY(&ep->rdlist)) { //EPOLLET
-
-		struct epitem *epi = LIST_FIRST(&ep->rdlist);
-		LIST_REMOVE(epi, rdlink);
-		epi->rdy = 0;
-
-		memcpy(&events[i++], &epi->event, sizeof(struct epoll_event));
-		
-		num --;
-		cnt ++;
-		ep->rdnum --;
-	}
-	
-	pthread_spin_unlock(&ep->lock);
+            cnt += ps_epoll_wait_ustack(ep, &events[cnt], maxevents - cnt);
+        } else {
+            events[cnt++] = real_events[i];
+        }
+    }
 
 	return cnt;
 }
+
+// int ps_epoll_wait(int epfd, struct epoll_event *events,
+//     int maxevents, int timeout){
+
+// 	epfd = ps_to_inner_fd(epfd);
+//     // copy from ready dequeue to events
+//     // nready ++
+
+// 	struct eventpoll* ep = ps_search_eventpoll_by_epfd(epfd);
+// 	if (!ep || !events || maxevents <= 0) {
+// 		rte_errno = -EINVAL;
+// 		return -1;
+// 	}
+
+// 	if (pthread_mutex_lock(&ep->cdmtx)) {
+// 		if (rte_errno == EDEADLK) {
+// 			printf("epoll lock blocked\n");
+// 		}
+// 	}
+
+	
+// 	while (ep->rdnum == 0 && timeout != 0) {
+
+// 		ep->waiting = 1;
+// 		if (timeout > 0) {
+
+// 			struct timespec deadline;
+
+// 			clock_gettime(CLOCK_REALTIME, &deadline);
+// 			if (timeout >= 1000) {
+// 				int sec;
+// 				sec = timeout / 1000;
+// 				deadline.tv_sec += sec;
+// 				timeout -= sec * 1000;
+// 			}
+
+// 			deadline.tv_nsec += timeout * 1000000;
+
+// 			if (deadline.tv_nsec >= 1000000000) {
+// 				deadline.tv_sec++;
+// 				deadline.tv_nsec -= 1000000000;
+// 			}
+
+// 			int ret = pthread_cond_timedwait(&ep->cond, &ep->cdmtx, &deadline);
+// 			if (ret && ret != ETIMEDOUT) {
+// 				printf("pthread_cond_timewait\n");
+				
+// 				pthread_mutex_unlock(&ep->cdmtx);
+				
+// 				return -1;
+// 			}
+// 			timeout = 0;
+// 		} else if (timeout < 0) {
+
+// 			int ret = pthread_cond_wait(&ep->cond, &ep->cdmtx);
+// 			if (ret) {
+// 				printf("pthread_cond_wait\n");
+// 				pthread_mutex_unlock(&ep->cdmtx);
+
+// 				return -1;
+// 			}
+// 		}
+// 		ep->waiting = 0; 
+
+// 	}
+
+// 	pthread_mutex_unlock(&ep->cdmtx);
+
+// 	pthread_spin_lock(&ep->lock);
+
+// 	int cnt = 0;
+// 	int num = (ep->rdnum > maxevents ? maxevents : ep->rdnum);
+// 	int i = 0;
+	
+// 	while (num != 0 && !LIST_EMPTY(&ep->rdlist)) { //EPOLLET
+
+// 		struct epitem *epi = LIST_FIRST(&ep->rdlist);
+// 		LIST_REMOVE(epi, rdlink);
+// 		epi->rdy = 0;
+
+// 		memcpy(&events[i++], &epi->event, sizeof(struct epoll_event));
+		
+// 		num --;
+// 		cnt ++;
+// 		ep->rdnum --;
+// 	}
+	
+// 	pthread_spin_unlock(&ep->lock);
+
+// 	return cnt;
+// }
 
