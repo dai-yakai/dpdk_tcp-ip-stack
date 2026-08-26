@@ -4,7 +4,10 @@
 #include "ps_preload.h"
 
 #define DEFAULT_FD  3
-#define PS_FD_BASE 1000
+#define PS_FD_BASE 100000
+
+static pthread_spinlock_t ps_fd_lock;
+static pthread_once_t ps_fd_lock_once = PTHREAD_ONCE_INIT;
 
 t_ps_local_host_link* lhost;
 unsigned char ps_fd_table[MAX_FD] = {0};
@@ -22,21 +25,36 @@ void ps_print_host_info(t_ps_local_host* host){
     printf("host proto: %d\n", host->protocal);
 }
 
+
+static void ps_fd_lock_init(void){
+    pthread_spin_init(&ps_fd_lock, PTHREAD_PROCESS_PRIVATE);
+}
+
 int ps_get_fd_from_bitmap(void){
+    pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
+
+    pthread_spin_lock(&ps_fd_lock);
+
     int fd = DEFAULT_FD;
     for (; fd < MAX_FD; fd++){
         if ((ps_fd_table[fd/8] & (0x1 << (fd % 8))) == 0){
             ps_fd_table[fd/8] |= (0x1 << (fd % 8));
+            pthread_spin_unlock(&ps_fd_lock);
             return fd;
         }
     }
+    pthread_spin_unlock(&ps_fd_lock);
     return -1;
 }
 
 int ps_set_fd_in_bitmap(int fd){
+    pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
+    // printf("ps_set_fd_in_bitmap: fd=%d", fd);
     if (fd >= MAX_FD)   return -1;
-    ps_fd_table[fd/8] &= ~(0x1 << (fd % 8));
 
+    pthread_spin_lock(&ps_fd_lock);
+    ps_fd_table[fd/8] &= ~(0x1 << (fd % 8));
+    pthread_spin_unlock(&ps_fd_lock);
     return 0;
 }
 
@@ -156,7 +174,7 @@ int ps_socket(int domain, int type, int protocal){
 
         host->send_buffer = rte_ring_create("send buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
         if (host->send_buffer == NULL){
-            rte_ring_free(host->recv_buffer);
+            rte_free(host->recv_buffer);
             rte_free(host);
             return -1;
         }
@@ -225,12 +243,25 @@ static t_ps_tcp_ctl_block* ps_get_accpet_block(uint16_t dport){
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     t_ps_tcp_ctl_block* iter;
     for (iter = table->tcp_block_link->head; iter != NULL; iter = iter->next){
-        if (dport == iter->dport && iter->fd == -1){
+        if (dport == iter->dport && iter->fd == -1 &&
+            (iter->status == PS_STATUS_ESTABLISHED ||
+                iter->status == PS_STATUS_CLOSE_WAIT)){
             return iter;
         }
     } 
     
     return NULL;
+}
+
+// empty ---> return 1
+static int ps_is_accept_queue_empty(){
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    t_ps_tcp_ctl_block* iter;
+    for (iter = table->tcp_block_link->head; iter != NULL; iter = iter->next){
+        if (iter->fd == -1){
+            return 0;
+        }
+    } 
 }
 
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
@@ -261,6 +292,15 @@ int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
         saddr->sin_port = accept_block->dport;
         rte_memcpy(&saddr->sin_addr.s_addr, &accept_block->dip, sizeof(uint32_t));
         *addr_len = sizeof(struct sockaddr_in);
+    
+        if (!ps_is_accept_queue_empty()){
+            t_ps_tcp_table* table = ps_get_tcp_table_instance();
+            struct eventpoll* ep = table->epoll_set->head;
+
+            for (; ep != NULL; ep = ep->next){
+                epoll_event_cb(ep, block->fd, EPOLLIN);
+            }
+        }
         
         // printf("ps_accept return fd: %d\n", accept_block->fd);
         return accept_block->fd;
@@ -541,10 +581,10 @@ int ps_close(int sockfd){
         LL_DELETE(lhost, host);
 
         if (host->recv_buffer != NULL){
-            rte_ring_free(host->recv_buffer);
+            rte_free(host->recv_buffer);
         }
         if (host->send_buffer != NULL){
-            rte_ring_free(host->send_buffer);
+            rte_free(host->send_buffer);
         }
 
         ps_set_fd_in_bitmap(sockfd);

@@ -12,6 +12,7 @@ COMMON_SRCS := \
 	src/ps_tcp.c \
 	src/ps_epoll.c \
 	src/ps_dns.c \
+	src/ps_pkt.c \
 	src/ps_time_wheel.c \
     src/ps_stack_runtime.c \
     src/ps_read_env_val.c

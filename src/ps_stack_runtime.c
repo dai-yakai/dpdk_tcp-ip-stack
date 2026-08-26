@@ -38,6 +38,8 @@ uint8_t gDstMac[RTE_ETHER_ADDR_LEN];
 uint16_t gSrcPort;
 uint16_t gDstPort;
 
+t_ps_pkt_pool* global_pkt_pool;
+
 static const struct rte_eth_conf port_conf_default = {
     .rxmode = {.max_rx_pkt_len = RTE_ETHER_MAX_LEN }
 };
@@ -119,6 +121,7 @@ static struct rte_mempool* ps_init_dpdk_env(void){
         ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(),
                                  RING_F_SC_DEQ);
     }
+    global_pkt_pool = ps_create_pkt_pool("global_pkt_pool", 4096);
     // init lhost
     lhost = rte_malloc("lhost", sizeof(t_ps_local_host_link), 0);
 

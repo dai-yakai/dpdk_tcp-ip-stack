@@ -774,14 +774,28 @@ t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
     snprintf(send_buffer_name, PS_TCP_SEND_BUFFER_NAME_LEN, "send buffer: %d", id);
     snprintf(recv_buffer_name, PS_TCP_SEND_BUFFER_NAME_LEN, "recv buffer: %d", id);
 
-    tcp_block->send_buffer = rte_ring_create(send_buffer_name, PS_TCP_RING_SIZE, rte_socket_id(), 0);
-    if (tcp_block->send_buffer == NULL){
-        printf("rte_ring_create tcp_block send_buffer error; %s\n", rte_strerror(rte_errno));
-    }
-    tcp_block->recv_buffer = rte_ring_create(recv_buffer_name, PS_TCP_RING_SIZE, rte_socket_id(), 0);
-    if (tcp_block->recv_buffer == NULL){
-        printf("rte_ring_create tcp_block recv_buffer error; %s\n", rte_strerror(rte_errno));
-    }
+    size_t sz = rte_ring_get_memsize(PS_TCP_RING_SIZE);
+    struct rte_ring* mem = (struct rte_ring*)rte_zmalloc("tcp ring mem", sz, RTE_CACHE_LINE_SIZE);
+    rte_ring_init(mem, send_buffer_name, PS_TCP_RING_SIZE, 0);
+    tcp_block->send_buffer = mem;
+
+    sz = rte_ring_get_memsize(PS_TCP_RING_SIZE);
+    mem = (struct rte_ring*)rte_zmalloc("tcp ring mem", sz, RTE_CACHE_LINE_SIZE);
+    rte_ring_init(mem, recv_buffer_name, PS_TCP_RING_SIZE, 0);
+    tcp_block->recv_buffer = mem;
+    // tcp_block->send_buffer = rte_ring_create(send_buffer_name, PS_TCP_RING_SIZE, rte_socket_id(), 0);
+    // if (tcp_block->send_buffer == NULL){
+    //     printf("rte_ring_create tcp_block send_buffer error; %s\n", rte_strerror(rte_errno));
+    // }
+    // tcp_block->recv_buffer = rte_ring_create(recv_buffer_name, PS_TCP_RING_SIZE, rte_socket_id(), 0);
+    // if (tcp_block->recv_buffer == NULL){
+    //     printf("rte_ring_create tcp_block recv_buffer error; %s\n", rte_strerror(rte_errno));
+    // }
+
+    
+
+    // tcp_block->ps_send_buffer = ps_create_buffer(send_buffer_name);
+    // tcp_block->ps_recv_buffer = ps_create_buffer(recv_buffer_name);
 
     // init seq number and sliding window
     uint32_t time_seed = time(NULL);
@@ -830,10 +844,11 @@ void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block){
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     LL_DELETE(table->tcp_block_link, block);
 
-    if (block->send_buffer) rte_ring_free(block->send_buffer);
-    if (block->recv_buffer) rte_ring_free(block->recv_buffer);
+    if (block->send_buffer) rte_free(block->send_buffer);
+    if (block->recv_buffer) rte_free(block->recv_buffer);
 
-    ps_set_fd_in_bitmap(block->fd);
+    ps_epoll_remove_fd_from_all(block->fd);
+    // ps_set_fd_in_bitmap(block->fd);
     rte_free(block);
 }
 
@@ -843,7 +858,7 @@ void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block){
 static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, struct rte_ipv4_hdr* ip_hdr){
     if (tcp_hdr->tcp_flags == RTE_TCP_SYN_FLAG){
         if (block->status == PS_STATUS_LISTEN){
-            // printf("[server]status:listen, handle syn\n");
+            printf("[server]status:listen, handle syn\n");
             t_ps_tcp_ctl_block* n_block = ps_create_ctrl_block(ip_hdr->src_addr, tcp_hdr->src_port, ip_hdr->dst_addr, tcp_hdr->dst_port);
             n_block->status = PS_STATUS_SYN_RCVD;
             n_block->snd_wnd = ntohs(tcp_hdr->rx_win);
@@ -897,6 +912,9 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
             block->cwnd = block->mss;
             block->ssthresh = 65535;
             block->dup_ack_count = 0;
+
+            // block->fd = ps_get_fd_from_bitmap();
+            printf("create accept_cb\n");
 
             block->status = PS_STATUS_ESTABLISHED;
 
@@ -965,24 +983,40 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
     if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG){
         uint32_t seq = ntohl(tcp_hdr->sent_seq);
         if (seq == block->rcv_nxt) {
+            printf("[GET_IN] fd=%d status=%d sport=%u data_len=%d pending=%u\n",
+                block->fd, block->status, ntohs(block->sport), data_len, block->pending_events);
             ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
             block->rcv_nxt = seq + data_len;
 
             // TODO: delayed ack
             ps_tcp_send_ack_pkt(block, tcp_hdr);
+
+            if (block->fd > 0){
+                t_ps_tcp_table* table = ps_get_tcp_table_instance();
+                struct eventpoll* ep = table->epoll_set->head;
+                for (; ep != NULL; ep = ep->next){
+                    // TODO?
+                    // printf("established psh block fd: %d\n", block->fd);
+                    printf("[WAKE_CONN] fd=%d sport=%u\n", block->fd, ntohs(block->sport));
+                    epoll_event_cb(ep, block->fd, EPOLLIN);
+                }
+            }else{
+                block->pending_events |= EPOLLIN;
+                t_ps_tcp_ctl_block* listen_block =
+                    ps_search_ctrl_block(0, 0, 0, block->dport);
+
+                if (listen_block != NULL) {
+                    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+                    struct eventpoll* ep = table->epoll_set->head;
+
+                    for (; ep != NULL; ep = ep->next) {
+                        epoll_event_cb(ep, listen_block->fd, EPOLLIN);
+                    }
+                }
+            }
         }
 
-        if (block->fd > 0){
-            t_ps_tcp_table* table = ps_get_tcp_table_instance();
-            struct eventpoll* ep = table->epoll_set->head;
-            for (; ep != NULL; ep = ep->next){
-                // TODO?
-                // printf("established psh block fd: %d\n", block->fd);
-                epoll_event_cb(ep, block->fd, EPOLLIN);
-            }
-        }else{
-            block->pending_events |= EPOLLIN;
-        }
+        
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
         uint32_t ack = ntohl(tcp_hdr->recv_ack);
@@ -1189,58 +1223,18 @@ static int ps_tcp_handle_status_time_wait(t_ps_tcp_ctl_block* block, struct rte_
 }
 
 int ps_tcp_process(void* arg){
-    struct rte_mbuf* udp_mbuf = (struct rte_mbuf*)arg;
+    struct rte_mbuf* tcp_mbuf = (struct rte_mbuf*)arg;
 
-    struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(udp_mbuf, struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+    struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(tcp_mbuf, struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
 
     struct rte_tcp_hdr* tcp_hdr = 
         (struct rte_tcp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
-
-    // uint16_t sport = ntohs(tcp_hdr->src_port);
-    // uint16_t dport = ntohs(tcp_hdr->dst_port);
-    // if (dport == 6379 || sport == 6379){
-    //     struct in_addr saddr = {.s_addr = ipv4_hdr->src_addr};
-    // struct in_addr daddr = {.s_addr = ipv4_hdr->dst_addr};
-
-    // printf("[RX_REDIS_TCP] %s:%u -> ",
-    //        inet_ntoa(saddr), sport);
-
-    // printf("%s:%u flags=0x%x seq=%u ack=%u payload=%u\n",
-    //        inet_ntoa(daddr), dport,
-    //        tcp_hdr->tcp_flags,
-    //        ntohl(tcp_hdr->sent_seq),
-    //        ntohl(tcp_hdr->recv_ack),
-    //        ntohs(ipv4_hdr->total_length)
-    //          - ((ipv4_hdr->version_ihl & 0x0f) * 4)
-    //          - ((tcp_hdr->data_off >> 4) * 4));
-    //}
-
-
-    // uint16_t tcp_cksum = tcp_hdr->cksum;
-    // tcp_hdr->cksum = 0;
-    // uint16_t cksum = rte_ipv4_udptcp_cksum(ipv4_hdr, tcp_hdr);
-    // if (cksum != tcp_cksum){
-    //     printf("cksum: %x, tcp_hdr_cksum: %x\n", tcp_cksum, cksum);
-    //     return -1;
-    // }
     
     t_ps_tcp_ctl_block* ctrl_block = ps_search_ctrl_block(ipv4_hdr->src_addr, tcp_hdr->src_port, ipv4_hdr->dst_addr, tcp_hdr->dst_port);
-    // printf("[TCP_LOOKUP] ctrl_block=%p src=%x:%u dst=%x:%u\n",
-    //    ctrl_block,
-    //    ipv4_hdr->src_addr, ntohs(tcp_hdr->src_port),
-    //    ipv4_hdr->dst_addr, ntohs(tcp_hdr->dst_port));
     
     if (ctrl_block == NULL){
         // printf("[TCP_LOOKUP_MISS]\n");
         return -2;
-    }else{
-        // printf("[TCP_LOOKUP_HIT] fd=%d status=%d dip=%x dport=%u sip=%x sport=%u\n",
-        //    ctrl_block->fd,
-        //    ctrl_block->status,
-        //    ctrl_block->dip,
-        //    ntohs(ctrl_block->dport),
-        //    ctrl_block->sip,
-        //    ntohs(ctrl_block->sport));
     }
 
     switch(ctrl_block->status){

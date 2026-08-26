@@ -2,17 +2,93 @@
 #include "ps_api.h"
 #include "ps_preload.h"
 
+static int ps_epoll_remove_fd_locked(struct eventpoll *ep, int inner_fd)
+{
+    struct epitem tmp;
+    struct epitem *epi;
+    struct epitem *removed;
+
+    tmp.sockfd = inner_fd;
+
+    epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
+    if (epi == NULL) {
+        return 0;
+    }
+
+    pthread_spin_lock(&ep->lock);
+
+    if (epi->rdy) {
+        LIST_REMOVE(epi, rdlink);
+        epi->rdy = 0;
+
+        if (ep->rdnum > 0) {
+            ep->rdnum--;
+        }
+    }
+
+    pthread_spin_unlock(&ep->lock);
+
+    removed = RB_REMOVE(_epoll_rb_socket, &ep->rbr, epi);
+    if (removed == NULL) {
+        errno = ENOENT;
+        return -1;
+    }
+
+    if (ep->rbcnt > 0) {
+        ep->rbcnt--;
+    }
+
+    rte_free(removed);
+    return 1;
+}
+
+
+int ps_epoll_remove_fd_from_all(int inner_fd){
+	t_ps_tcp_table *table;
+    struct eventpoll *ep;
+    int removed = 0;
+
+    if (inner_fd < 0) {
+        errno = EBADF;
+        return -1;
+    }
+
+    table = ps_get_tcp_table_instance();
+    if (table == NULL || table->epoll_set == NULL) {
+        return 0;
+    }
+
+    for (ep = table->epoll_set->head; ep != NULL; ep = ep->next) {
+        int ret;
+
+        pthread_mutex_lock(&ep->mtx);
+        ret = ps_epoll_remove_fd_locked(ep, inner_fd);
+        pthread_mutex_unlock(&ep->mtx);
+
+        if (ret < 0) {
+            return -1;
+        }
+
+        removed += ret;
+    }
+
+    return removed;
+}
+
 int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
     /**
      * add ready queue
      */
     struct epitem tmp;
 	tmp.sockfd = sockid;
+
+	pthread_mutex_lock(&ep->mtx);
 	struct epitem *epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
 	if (!epi) {
 		t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)ps_get_hostinfo_from_fd(sockid);
         if (block) {
             block->pending_events |= event;
+			pthread_mutex_unlock(&ep->mtx);
             return 0;
         }
 
@@ -22,6 +98,7 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 	if (epi->rdy) {
 		epi->event.events |= event;
 		pthread_spin_unlock(&ep->lock);
+		pthread_mutex_unlock(&ep->mtx);
 		
 		uint64_t one = 1;
 		libc_write(ep->wake_fd, &one, sizeof(one));
@@ -32,6 +109,8 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 	LIST_INSERT_HEAD(&ep->rdlist, epi, rdlink);
 	ep->rdnum ++;
 	pthread_spin_unlock(&ep->lock);
+
+	pthread_mutex_unlock(&ep->mtx);
 
 	uint64_t one = 1;
 	libc_write(ep->wake_fd, &one, sizeof(one));
@@ -194,38 +273,20 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
         }
 
 	} else if (op == EPOLL_CTL_DEL) {
+		int ret;
+
 		pthread_mutex_lock(&ep->mtx);
-
-		struct epitem tmp;
-		tmp.sockfd = fd;
-		struct epitem *epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
-		if (!epi) {
-			pthread_mutex_unlock(&ep->mtx);
-			return -1;
-		}
-
-		pthread_spin_lock(&ep->lock);
-		if (epi->rdy) {
-			LIST_REMOVE(epi, rdlink);
-			epi->rdy = 0;
-
-			if (ep->rdnum > 0) {
-				ep->rdnum--;
-			}
-		}
-		pthread_spin_unlock(&ep->lock);
-		
-		epi = RB_REMOVE(_epoll_rb_socket, &ep->rbr, epi);
-		
-		if (!epi) {
-			pthread_mutex_unlock(&ep->mtx);
-			return -1;
-		}
-
-		ep->rbcnt --;
-		rte_free(epi);
-		
+		ret = ps_epoll_remove_fd_locked(ep, fd);
 		pthread_mutex_unlock(&ep->mtx);
+
+		if (ret == 0) {
+			errno = ENOENT;
+			return -1;
+		}
+
+		if (ret < 0) {
+			return -1;
+		}
 	} else if (op == EPOLL_CTL_MOD) {
 
 		struct epitem tmp;
@@ -303,6 +364,9 @@ int ps_epoll_wait(int epfd, struct epoll_event *events,
 
 	return cnt;
 }
+
+
+
 
 // int ps_epoll_wait(int epfd, struct epoll_event *events,
 //     int maxevents, int timeout){

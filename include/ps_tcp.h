@@ -20,6 +20,7 @@
 #include "ps_arp.h"
 #include "ps_epoll.h"
 #include "ps_time_wheel.h"
+#include "ps_pkt.h"
 
 #define PS_SEQ_LT(a, b)   ((int32_t)((a) - (b)) < 0)
 #define PS_SEQ_LEQ(a, b)  ((int32_t)((a) - (b)) <= 0)
@@ -140,6 +141,9 @@ typedef struct s_ps_tcp_ctl_block{
 
     struct rte_ring* send_buffer;
     struct rte_ring* recv_buffer;
+    
+    t_ps_buffer* ps_send_buffer;
+    t_ps_buffer* ps_recv_buffer;
 
     PS_TCP_STATUS status;
 

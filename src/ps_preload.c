@@ -554,7 +554,7 @@ int accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
 
 int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
     pthread_once(&hook_once, ps_hook_init_once);
-
+    printf("[HOOK_ACCEPT4_IN]\n");
     if (stack_initializing || in_ustack_internal) {
         return libc_accept4(sockfd, addr, addrlen, flags);
     }

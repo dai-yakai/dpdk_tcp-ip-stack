@@ -108,5 +108,6 @@ int ps_epoll_wait(int epfd, struct epoll_event *events,
                       int maxevents, int timeout);
 int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event);
 int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event);
+int ps_epoll_remove_fd_from_all(int inner_fd);
 
 #endif
