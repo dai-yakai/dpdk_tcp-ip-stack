@@ -4,13 +4,16 @@
 #include "ps_preload.h"
 
 #define DEFAULT_FD  3
-#define PS_FD_BASE 100000
 
 static pthread_spinlock_t ps_fd_lock;
 static pthread_once_t ps_fd_lock_once = PTHREAD_ONCE_INIT;
 
 t_ps_local_host_link* lhost;
 unsigned char ps_fd_table[MAX_FD] = {0};
+// index --- val
+// linux fd --- inner fd
+int ps_userfd_to_innerfd[MAX_FD];
+int ps_innerfd_to_userfd[MAX_FD];
 
 /***************************TOOL ************************ */
 void ps_print_host_info(t_ps_local_host* host){
@@ -28,46 +31,74 @@ void ps_print_host_info(t_ps_local_host* host){
 
 static void ps_fd_lock_init(void){
     pthread_spin_init(&ps_fd_lock, PTHREAD_PROCESS_PRIVATE);
+    int i = 0;
+    for (i = 0; i < MAX_FD; i++){
+        ps_userfd_to_innerfd[i] = -1;
+        ps_innerfd_to_userfd[i] = -1;
+    }
 }
 
+// return user_fd
 int ps_get_fd_from_bitmap(void){
     pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
 
     pthread_spin_lock(&ps_fd_lock);
 
+    int user_fd = libc_eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (user_fd == -1 || user_fd >= MAX_FD){
+        printf("user_fd == -1 || user_fd >= MAX_FD\n");
+        return -1;
+    }
+
     int fd = DEFAULT_FD;
     for (; fd < MAX_FD; fd++){
         if ((ps_fd_table[fd/8] & (0x1 << (fd % 8))) == 0){
             ps_fd_table[fd/8] |= (0x1 << (fd % 8));
+            ps_userfd_to_innerfd[user_fd] = fd;
+            ps_innerfd_to_userfd[fd] = user_fd;
             pthread_spin_unlock(&ps_fd_lock);
             return fd;
         }
     }
+    
     pthread_spin_unlock(&ps_fd_lock);
+    libc_close(user_fd);
     return -1;
 }
 
 int ps_set_fd_in_bitmap(int fd){
     pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
-    // printf("ps_set_fd_in_bitmap: fd=%d", fd);
-    if (fd >= MAX_FD)   return -1;
+    if (fd >= MAX_FD || fd < 0)   return -1;
+
+    int userfd = ps_to_user_fd(fd);
+    if (userfd != -1)   {
+        libc_close(userfd);
+    }
 
     pthread_spin_lock(&ps_fd_lock);
+    ps_userfd_to_innerfd[userfd] = -1;
+    ps_innerfd_to_userfd[fd] = -1;
     ps_fd_table[fd/8] &= ~(0x1 << (fd % 8));
     pthread_spin_unlock(&ps_fd_lock);
+
     return 0;
 }
 
 int ps_is_ustack_fd(int fd){
-    return fd >= PS_FD_BASE;
+    if (fd < 0 || fd >= MAX_FD)  return 0;
+    if (ps_userfd_to_innerfd[fd] == -1)    return 0;
+
+    return 1;
 }
 
 int ps_to_inner_fd(int fd){
-    return fd - PS_FD_BASE;
+    if (fd < 0 || fd >= MAX_FD)  return 0;
+    return ps_userfd_to_innerfd[fd];
 }
 
 int ps_to_user_fd(int fd){
-    return fd + PS_FD_BASE;
+    if (fd < 0 || fd >= MAX_FD)  return 0;
+    return ps_innerfd_to_userfd[fd];
 }
 
 void* ps_get_hostinfo_from_fd(int sockfd){
@@ -155,6 +186,7 @@ int ps_socket(int domain, int type, int protocal){
 
     // printf("ps_socket\n");
     int fd = ps_get_fd_from_bitmap();
+    // int user_fd = libc_eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (type == SOCK_DGRAM){
         // UDP
         t_ps_local_host* host = rte_malloc("local host", sizeof(t_ps_local_host), 0);
