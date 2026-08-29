@@ -86,7 +86,12 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 	struct epitem *epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
 	if (!epi) {
 		t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)ps_get_hostinfo_from_fd(sockid);
-        if (block) {
+        if (block->proto == IPPROTO_UDP){
+			printf("[UDP_PROCESS_WAKE] ep=%p fd=%d event=EPOLLIN\n", ep, block->fd);
+			pthread_mutex_unlock(&ep->mtx);
+			return -1;
+		}
+		if (block) {
             block->pending_events |= event;
 			pthread_mutex_unlock(&ep->mtx);
             return 0;
@@ -259,19 +264,22 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		pthread_mutex_unlock(&ep->mtx);
 
         t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(fd);
+		if (block->proto == IPPROTO_UDP){
+			t_ps_local_host* host = (t_ps_local_host*)block;
+			epoll_event_cb(ep, fd, EPOLLIN);
+		}else{
+			if (block != NULL) {
+				uint32_t pending = block->pending_events;
 
-        if (block != NULL) {
-            uint32_t pending = block->pending_events;
+				if (rte_ring_count(block->recv_buffer) > 0)
+					pending |= EPOLLIN;
 
-            if (rte_ring_count(block->recv_buffer) > 0)
-                pending |= EPOLLIN;
-
-            if (pending != 0) {
-                block->pending_events = 0;
-                epoll_event_cb(ep, fd, pending);
-            }
-        }
-
+				if (pending != 0) {
+					block->pending_events = 0;
+					epoll_event_cb(ep, fd, pending);
+				}
+			}
+		}
 	} else if (op == EPOLL_CTL_DEL) {
 		int ret;
 

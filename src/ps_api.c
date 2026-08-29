@@ -38,7 +38,7 @@ static void ps_fd_lock_init(void){
     }
 }
 
-// return user_fd
+// return inner_fd
 int ps_get_fd_from_bitmap(void){
     pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
 
@@ -85,6 +85,8 @@ int ps_set_fd_in_bitmap(int fd){
 }
 
 int ps_is_ustack_fd(int fd){
+    pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
+
     if (fd < 0 || fd >= MAX_FD)  return 0;
     if (ps_userfd_to_innerfd[fd] == -1)    return 0;
 
@@ -92,12 +94,16 @@ int ps_is_ustack_fd(int fd){
 }
 
 int ps_to_inner_fd(int fd){
-    if (fd < 0 || fd >= MAX_FD)  return 0;
+    pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
+
+    if (fd < 0 || fd >= MAX_FD)  return -1;
     return ps_userfd_to_innerfd[fd];
 }
 
 int ps_to_user_fd(int fd){
-    if (fd < 0 || fd >= MAX_FD)  return 0;
+    pthread_once(&ps_fd_lock_once, ps_fd_lock_init);
+
+    if (fd < 0 || fd >= MAX_FD)  return -1;
     return ps_innerfd_to_userfd[fd];
 }
 
@@ -178,6 +184,7 @@ static uint16_t ps_tcp_alloc_local_port(void)
 /**
  * For tcp:
  *      alloc tcp ctrl block
+ * return inner_fd
  */
 int ps_socket(int domain, int type, int protocal){
     // unused
@@ -524,7 +531,6 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
        
     // unused
     (void)flags;
-    (void)addr_len;
 
     t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)  return -1;
@@ -534,13 +540,21 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
     int nb = -1;
     pthread_mutex_lock(&host->mutex);
     while((nb = rte_ring_mc_dequeue(host->recv_buffer, (void**)&offload)) < 0){
+        if (host->non_block){
+            errno = EAGAIN;
+            pthread_mutex_unlock(&host->mutex);
+            return -1;
+        }
+        
         pthread_cond_wait(&host->cond, &host->mutex);
     }
     pthread_mutex_unlock(&host->mutex);
 
     struct sockaddr_in* saddr = (struct sockaddr_in*)src_addr;
-    saddr->sin_port = offload->dport;
+    saddr->sin_family = AF_INET;
+    saddr->sin_port = offload->sport;
     rte_memcpy(&saddr->sin_addr.s_addr, &offload->sip, sizeof(uint32_t));
+    *addr_len = sizeof(struct sockaddr_in);
 
     uint16_t data_len = offload->total_len - sizeof(struct rte_udp_hdr);
 
@@ -553,6 +567,7 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
         offload->total_len -= len;
         rte_free(offload->data);
         offload->data = ptr;
+        printf("[recvfrom]data: %s\n", offload->data);
 
         rte_ring_mp_enqueue(host->recv_buffer, offload);
 
@@ -575,6 +590,7 @@ ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
     (void)flags;
     (void)addrlen;
 
+    printf("sendto\n");
     t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)   return -1;
 
@@ -592,6 +608,29 @@ ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
     offload->sip = host->local_ip;
     offload->sport = host->local_port;
     offload->total_len = len + sizeof(struct rte_udp_hdr);
+
+
+    char sip_str[INET_ADDRSTRLEN];
+    char dip_str[INET_ADDRSTRLEN];
+
+    inet_ntop(AF_INET, &offload->sip, sip_str, sizeof(sip_str));
+    inet_ntop(AF_INET, &offload->dip, dip_str, sizeof(dip_str));
+
+
+    printf("[UDP_SENDTO_5TUPLE] "
+       "sip=%s sport=%u dip=%s dport=%u proto=%u payload_len=%zu total_len=%u "
+       "raw_sip=0x%08x raw_sport=0x%04x raw_dip=0x%08x raw_dport=0x%04x\n",
+       sip_str,
+       ntohs(offload->sport),
+       dip_str,
+       ntohs(offload->dport),
+       IPPROTO_UDP,
+       len,
+       offload->total_len,
+       ntohl(offload->sip),
+       ntohs(offload->sport),
+       ntohl(offload->dip),
+       ntohs(offload->dport));
 
     offload->data = rte_malloc("send", len, 0);
     if (offload->data == NULL){

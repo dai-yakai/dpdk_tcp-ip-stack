@@ -80,26 +80,12 @@ int ps_udp_process(void* arg){
     // process DNS
     if (ntohs(udp_hdr->dst_port) == 53)    ps_dns_process(udp_mbuf);
 
-    // struct in_addr addr;
-    // addr.s_addr = ipv4_hdr->src_addr;
-
-    // unsigned dst_port = ntohs(udp_hdr->dst_port);
-    // if (dst_port == 8888){
-    //     printf("udp-->sip: %s\n", inet_ntoa(addr));
-
-    //     addr.s_addr = ipv4_hdr->dst_addr;
-    //     printf("udp-->dip: %s\n", inet_ntoa(addr));
-    //     printf("udp-->dport:%d\n", ntohs(udp_hdr->dst_port));
-    //     printf("udp-->data: %s\n", (uint8_t*)(udp_hdr + 1));
-        
-    //     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
-    //     if(local_host == NULL){
-    //         printf("local_host\n");
-    //     }
-    // }
-
+    if (ntohs(udp_hdr->dst_port) == 4433)   printf("UDP process\n");
     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
     if(local_host == NULL){
+        if (ntohs(udp_hdr->dst_port) == 4433){
+            printf("local_host == NULL\n");
+        }
         PS_PKTMBUF_FREE(udp_mbuf);
         return -1;
     }
@@ -129,8 +115,22 @@ int ps_udp_process(void* arg){
     rte_memcpy(offload->data, (uint8_t*)(udp_hdr + 1), data_len);
 
     // push into recv_buffer
-    rte_ring_mp_enqueue(local_host->recv_buffer, offload);
-    
+    int ret = rte_ring_mp_enqueue(local_host->recv_buffer, offload);
+    printf("[UDP_PROCESS_ENQ] host=%p fd=%d recv_buffer=%p ret=%d count=%u\n",
+       local_host,
+       local_host ? local_host->fd : -1,
+       local_host ? local_host->recv_buffer : NULL,
+       ret,
+       local_host && local_host->recv_buffer ? rte_ring_count(local_host->recv_buffer) : 0);
+
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    struct eventpoll* ep = table->epoll_set->head;
+    for (; ep != NULL; ep = ep->next){
+        // TODO?
+        // printf("established fin block fd: %d\n", block->fd);
+        epoll_event_cb(ep, local_host->fd, EPOLLIN);
+    }
+
     pthread_mutex_lock(&local_host->mutex);
     pthread_cond_signal(&local_host->cond);
     pthread_mutex_unlock(&local_host->mutex);
@@ -158,7 +158,7 @@ int ps_udp_out(struct rte_mempool* mbuf_pool){
 
             rte_ring_mp_enqueue(host->send_buffer, offload);
         } else{
-            if (ntohs(offload->dport) == 8888){
+            if (ntohs(offload->sport) == 4433){
                 printf("offload->data: %ld, %s\n", offload->total_len - sizeof(struct rte_udp_hdr), offload->data);
             }
             struct rte_mbuf* udp_buf = ps_send_udp(mbuf_pool, offload->data, data_len, 

@@ -107,6 +107,7 @@ typedef struct s_ps_tcp_rtxq_node{
 
 // tcb
 typedef struct s_ps_tcp_ctl_block{
+    int non_block;
     int fd;
 
     // five turple
@@ -175,8 +176,6 @@ typedef struct s_ps_tcp_ctl_block{
     t_ps_timer_node retransmit_timer;
     uint32_t rto_ms;
     uint8_t retransmit_count;
-
-    int non_block;
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{

@@ -496,6 +496,8 @@ int socket(int domain, int type, int protocol){
     }
 
     int base_type = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
+    printf("[HOOK_SOCKET_IN] domain=%d type=%d base_type=%d protocol=%d init=%d internal=%d\n",
+           domain, type, base_type, protocol, stack_initializing, in_ustack_internal);
 
     if (domain != AF_INET ||
         (base_type != SOCK_STREAM && base_type != SOCK_DGRAM)) {
@@ -504,7 +506,7 @@ int socket(int domain, int type, int protocol){
 
     pthread_once(&stack_once, ps_stack_init_once);
 
-    int fd = ps_socket(domain, type, protocol);
+    int fd = ps_socket(domain, base_type, protocol);
 
     fd = ps_to_user_fd(fd);
 
@@ -624,13 +626,17 @@ ssize_t recvfrom(int sockfd, void* buf, size_t len, int flags,
                     struct sockaddr* src_addr, socklen_t* addr_len ){
 
     pthread_once(&hook_once, ps_hook_init_once);
+    printf("recvfrom\n");
     if (stack_initializing || in_ustack_internal) {
         return libc_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
     }
     if (!ps_is_ustack_fd(sockfd))   return libc_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
 
     sockfd = ps_to_inner_fd(sockfd);
-    return ps_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
+    int ret = ps_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
+
+    printf("recvfrom: %s\n", buf);
+    return ret;
 }
 
 ssize_t sendto(int sockfd, const void* buf, size_t len, int flags, 

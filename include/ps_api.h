@@ -16,6 +16,7 @@
 #define MAX_FD  65536
 
 typedef struct s_ps_local_host{
+    int non_block;
     int fd;
 
     uint32_t local_ip;
@@ -32,7 +33,6 @@ typedef struct s_ps_local_host{
 
     pthread_cond_t cond;
     pthread_mutex_t mutex;
-
 } t_ps_local_host;
 
 typedef struct s_ps_local_host_link{
