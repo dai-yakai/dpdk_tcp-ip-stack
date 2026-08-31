@@ -62,3 +62,12 @@ LD_PRELOAD=$PWD/build/libustack.so /home/d/nginx-debug/sbin/nginx -c /tmp/nginx-
 ```
 
 ## FRR
+```shell
+ip link add ustack0 type dummy
+ip addr add 192.168.137.225/32 dev ustack0
+ip link set ustack0 up
+```
+
+```shell
+LD_PRELOAD=/home/d/dpdk/patronus-stack/build/libustack.so /usr/lib/frr/bgpd   -f /tmp/bgpd-r1.conf   -A 127.0.0.1   -n   --log stdout   --log-level debug
+```

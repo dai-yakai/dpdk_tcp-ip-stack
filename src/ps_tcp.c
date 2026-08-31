@@ -964,6 +964,13 @@ static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_t
 
             block->status = PS_STATUS_ESTABLISHED;
             pthread_cond_signal(&block->cond);
+
+            t_ps_tcp_table *table = ps_get_tcp_table_instance();
+            struct eventpoll *ep = table->epoll_set->head;
+
+            for (; ep != NULL; ep = ep->next) {
+                epoll_event_cb(ep, block->fd, EPOLLIN);
+            }
         }
     }
 
@@ -983,8 +990,6 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
     if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG){
         uint32_t seq = ntohl(tcp_hdr->sent_seq);
         if (seq == block->rcv_nxt) {
-            printf("[GET_IN] fd=%d status=%d sport=%u data_len=%d pending=%u\n",
-                block->fd, block->status, ntohs(block->sport), data_len, block->pending_events);
             ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
             block->rcv_nxt = seq + data_len;
 
@@ -997,13 +1002,13 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
                 for (; ep != NULL; ep = ep->next){
                     // TODO?
                     // printf("established psh block fd: %d\n", block->fd);
-                    printf("[WAKE_CONN] fd=%d sport=%u\n", block->fd, ntohs(block->sport));
+                    // printf("[WAKE_CONN] fd=%d sport=%u\n", block->fd, ntohs(block->sport));
                     epoll_event_cb(ep, block->fd, EPOLLIN);
                 }
             }else{
+                // accept()
                 block->pending_events |= EPOLLIN;
-                t_ps_tcp_ctl_block* listen_block =
-                    ps_search_ctrl_block(0, 0, 0, block->dport);
+                t_ps_tcp_ctl_block* listen_block = ps_search_ctrl_block(0, 0, 0, block->dport);
 
                 if (listen_block != NULL) {
                     t_ps_tcp_table* table = ps_get_tcp_table_instance();
@@ -1015,8 +1020,6 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
                 }
             }
         }
-
-        
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
         uint32_t ack = ntohl(tcp_hdr->recv_ack);

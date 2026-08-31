@@ -11,6 +11,7 @@
 #include <string.h>
 #include <netinet/tcp.h>
 #include <sys/ioctl.h>
+#include <signal.h>
 
 #include "ps_api.h"
 #include "ps_epoll.h"
@@ -31,6 +32,7 @@ extern ssize_t (*libc_recvfrom)(int, void*, size_t, int, struct sockaddr*, sockl
 extern ssize_t (*libc_sendto)(int, const void* , size_t, int, const struct sockaddr*, socklen_t);
 extern int (*libc_ioctl)(int fd, unsigned long request, ...);
 extern ssize_t (*libc_writev)(int fd, const struct iovec *iov, int iovcnt);
+extern int (*libc_epoll_pwait)(int, struct epoll_event *, int, int, const sigset_t *);
 
 extern int (*libc_epoll_create1)(int);
 extern int (*libc_eventfd)(unsigned int, int);

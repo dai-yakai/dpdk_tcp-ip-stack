@@ -271,7 +271,7 @@ int ps_listen(int fd, int backlog){
     }
 
     if (block->proto == IPPROTO_TCP){
-        
+        printf("listen fd: %d, userfd=%d\n", block->fd, ps_to_user_fd(block->fd));
         block->status = PS_STATUS_LISTEN;
     }
 
@@ -301,10 +301,14 @@ static int ps_is_accept_queue_empty(){
             return 0;
         }
     } 
+
+    return 1;
 }
 
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
     (void)addr_len;
+
+    printf("[ps_accept]\n");
 
     t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(sockfd);
     if (block == NULL){
@@ -316,7 +320,7 @@ int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
         t_ps_tcp_ctl_block* accept_block = ps_get_accpet_block(block->dport);
         pthread_mutex_lock(&block->mutex);
         while((accept_block = ps_get_accpet_block(block->dport)) == NULL){
-            if (block->non_block){
+            if (block->non_block || ps_is_accept_queue_empty()){
                 pthread_mutex_unlock(&block->mutex);
                 errno = EAGAIN;
                 return -1;
@@ -411,6 +415,11 @@ int ps_connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen){
         // wait three-way handshake success
         pthread_mutex_lock(&block->mutex);
         while(block->status == PS_STATUS_SYN_SENT){
+            if (block->non_block){
+                errno = EINPROGRESS;
+                pthread_mutex_unlock(&block->mutex);
+                return -1;
+            }
             pthread_cond_wait(&block->cond, &block->mutex);
         }
         pthread_mutex_unlock(&block->mutex);
@@ -469,6 +478,15 @@ ssize_t ps_recv(int fd, void* buf, size_t len, int flags){
             rte_free(fragment->data);
             fragment->data = NULL;
             rte_free(fragment);
+        }
+    }
+
+
+    if (block->recv_buffer && rte_ring_count(block->recv_buffer) > 0) {
+        t_ps_tcp_table* table = ps_get_tcp_table_instance();
+        struct eventpoll* ep = table->epoll_set->head;
+        for (; ep != NULL; ep = ep->next) {
+            epoll_event_cb(ep, block->fd, EPOLLIN);
         }
     }
 
@@ -615,22 +633,6 @@ ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
 
     inet_ntop(AF_INET, &offload->sip, sip_str, sizeof(sip_str));
     inet_ntop(AF_INET, &offload->dip, dip_str, sizeof(dip_str));
-
-
-    printf("[UDP_SENDTO_5TUPLE] "
-       "sip=%s sport=%u dip=%s dport=%u proto=%u payload_len=%zu total_len=%u "
-       "raw_sip=0x%08x raw_sport=0x%04x raw_dip=0x%08x raw_dport=0x%04x\n",
-       sip_str,
-       ntohs(offload->sport),
-       dip_str,
-       ntohs(offload->dport),
-       IPPROTO_UDP,
-       len,
-       offload->total_len,
-       ntohl(offload->sip),
-       ntohs(offload->sport),
-       ntohl(offload->dip),
-       ntohs(offload->dport));
 
     offload->data = rte_malloc("send", len, 0);
     if (offload->data == NULL){

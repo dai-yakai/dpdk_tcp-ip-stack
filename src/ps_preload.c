@@ -34,6 +34,10 @@ int (*libc_getpeername)(int, struct sockaddr *, socklen_t *);
 int (*libc_shutdown)(int, int);
 int (*libc_ioctl)(int fd, unsigned long request, ...);
 ssize_t (*libc_writev)(int fd, const struct iovec *iov, int iovcnt);
+int (*libc_epoll_pwait)(int, struct epoll_event *, int, int, const sigset_t *);
+ssize_t (*libc_recvmsg)(int, struct msghdr*, int);
+ssize_t (*libc_readv)(int fd, const struct iovec *iov, int iovcnt);
+ssize_t (*libc___read_chk)(int, void *, size_t, size_t);
 
 void ps_hook_init_once(void){
     libc_socket = dlsym(RTLD_NEXT, "socket");
@@ -56,6 +60,7 @@ void ps_hook_init_once(void){
     libc_fcntl = dlsym(RTLD_NEXT, "fcntl");
     libc_fcntl64 = dlsym(RTLD_NEXT, "fcntl64");
     libc_ioctl = dlsym(RTLD_NEXT, "ioctl");
+    libc_epoll_pwait = dlsym(RTLD_NEXT, "epoll_pwait");
 
     libc_setsockopt = dlsym(RTLD_NEXT, "setsockopt");
     libc_getsockopt = dlsym(RTLD_NEXT, "getsockopt");
@@ -63,6 +68,9 @@ void ps_hook_init_once(void){
     libc_getpeername = dlsym(RTLD_NEXT, "getpeername");
     libc_shutdown = dlsym(RTLD_NEXT, "shutdown");
     
+    libc_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
+    libc_readv = dlsym(RTLD_NEXT, "readv");
+    libc___read_chk = dlsym(RTLD_NEXT, "__read_chk");
 }   
 
 void ps_stack_init_once(){
@@ -496,8 +504,6 @@ int socket(int domain, int type, int protocol){
     }
 
     int base_type = type & ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
-    printf("[HOOK_SOCKET_IN] domain=%d type=%d base_type=%d protocol=%d init=%d internal=%d\n",
-           domain, type, base_type, protocol, stack_initializing, in_ustack_internal);
 
     if (domain != AF_INET ||
         (base_type != SOCK_STREAM && base_type != SOCK_DGRAM)) {
@@ -635,7 +641,6 @@ ssize_t recvfrom(int sockfd, void* buf, size_t len, int flags,
     sockfd = ps_to_inner_fd(sockfd);
     int ret = ps_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
 
-    printf("recvfrom: %s\n", buf);
     return ret;
 }
 
@@ -664,6 +669,26 @@ ssize_t read(int fd, void *buf, size_t count){
 
     fd = ps_to_inner_fd(fd);
     return ps_recv(fd, buf, count, 0);
+}
+
+ssize_t __read_chk(int fd, void *buf, size_t count, size_t buflen){
+    pthread_once(&hook_once, ps_hook_init_once);
+
+    if (stack_initializing || in_ustack_internal || !ps_is_ustack_fd(fd)) {
+        return libc___read_chk(fd, buf, count, buflen);
+    }
+
+    int inner_fd = ps_to_inner_fd(fd);
+    return ps_recv(inner_fd, buf, count, 0);
+}
+
+ssize_t recvmsg(int fd, struct msghdr *msg, int flags){
+    pthread_once(&hook_once, ps_hook_init_once);
+
+    if (!ps_is_ustack_fd(fd))
+        return libc_recvmsg(fd, msg, flags);
+
+    // TODO
 }
 
 ssize_t write(int fd, const void *buf, size_t count){
@@ -719,6 +744,20 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt){
     return total;
 }
 
+ssize_t readv(int fd, const struct iovec *iov, int iovcnt){
+    pthread_once(&hook_once, ps_hook_init_once);
+
+    if (ps_is_ustack_fd(fd)) {
+        printf("[HOOK_READV_USTACK] userfd=%d innerfd=%d iovcnt=%d\n",
+               fd, ps_to_inner_fd(fd), iovcnt);
+    }
+
+    if (!ps_is_ustack_fd(fd))
+        return libc_readv(fd, iov, iovcnt);
+
+    // 后面需要你实现按 iovec 拷贝
+}
+
 int close(int sockfd){
     pthread_once(&hook_once, ps_hook_init_once);
     if (stack_initializing || in_ustack_internal) {
@@ -739,7 +778,11 @@ int epoll_create(int size){
     pthread_once(&stack_once, ps_stack_init_once);
 
     int epfd = ps_epoll_create(size);
-    return ps_to_user_fd(epfd);
+    epfd = ps_to_user_fd(epfd);
+
+    printf("epoll_create epfd=%d\n", epfd);
+
+    return epfd;
 }
 
 int epoll_create1(int flags){
@@ -773,10 +816,34 @@ int epoll_wait(int epfd, struct epoll_event *events, int maxevents, int timeout)
     if (stack_initializing || in_ustack_internal) {
         return libc_epoll_wait(epfd, events, maxevents, timeout);
     }
-    if (!ps_is_ustack_fd(epfd))     return libc_epoll_wait(epfd, events, maxevents, timeout);
+    if (!ps_is_ustack_fd(epfd)){
+        int ret = libc_epoll_wait(epfd, events, maxevents, timeout);
+
+        return ret;
+    }
 
     epfd = ps_to_inner_fd(epfd);
-    return ps_epoll_wait(epfd, events, maxevents, timeout);
+    int ret = ps_epoll_wait(epfd, events, maxevents, timeout);
+
+    return ret;
+}
+
+int epoll_pwait(int epfd, struct epoll_event *events,
+                int maxevents, int timeout,
+                const sigset_t *sigmask){
+
+    pthread_once(&hook_once, ps_hook_init_once);
+
+    if (stack_initializing || in_ustack_internal) {
+        return libc_epoll_pwait(epfd, events, maxevents, timeout, sigmask);
+    }
+
+    if (!ps_is_ustack_fd(epfd)) {
+        return libc_epoll_pwait(epfd, events, maxevents, timeout, sigmask);
+    }
+
+    int inner_epfd = ps_to_inner_fd(epfd);
+    return ps_epoll_wait(inner_epfd, events, maxevents, timeout);
 }
 
 __attribute__((constructor))

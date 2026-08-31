@@ -228,6 +228,8 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		return -1;
 	}
 
+	// printf("[epoll_ctl]epfd=%d, op=%d, fd=%d\n", epfd, op, fd);
+
 	if (!ps_is_ustack_fd(fd)){
 		return libc_epoll_ctl(ep->real_epoll_fd, op, fd, event);
 	}
@@ -325,8 +327,16 @@ static int ps_epoll_wait_ustack(struct eventpoll *ep, struct epoll_event* events
 		LIST_REMOVE(epi, rdlink);
 
 		epi->rdy = 0;
+		uint32_t filtered = epi->event.events & (EPOLLIN | EPOLLOUT);
+		if (filtered == 0) {
+			epi->rdy = 0;
+			ep->rdnum--;
+			continue;
+		}
+
 		memcpy(&events[cnt], &epi->event, sizeof(struct epoll_event));
-	
+		events[cnt].events &= (EPOLLIN | EPOLLOUT);
+
 		cnt++;
 		ep->rdnum--;
 	}

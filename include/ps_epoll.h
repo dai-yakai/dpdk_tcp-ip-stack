@@ -63,6 +63,8 @@ struct epitem {
 	int sockfd;	// innerfd
 	int userfd;	// userfd
 	struct epoll_event event; 
+
+	uint32_t revents;
 };
 
 static int sockfd_cmp(struct epitem *ep1, struct epitem *ep2) {
