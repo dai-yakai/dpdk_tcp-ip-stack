@@ -99,9 +99,23 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 
 		return -1;
 	}
+
+	uint32_t ready = event & epi->event.events;
+
+    if (event & (EPOLLERR | EPOLLHUP)) {
+        ready |= event & (EPOLLERR | EPOLLHUP);
+    }
+
+    if (ready == 0) {
+        pthread_mutex_unlock(&ep->mtx);
+        return 0;
+    }
+
 	pthread_spin_lock(&ep->lock);
+	epi->revents |= ready;
+
 	if (epi->rdy) {
-		epi->event.events |= event;
+		// epi->event.events |= event;
 		pthread_spin_unlock(&ep->lock);
 		pthread_mutex_unlock(&ep->mtx);
 		
@@ -258,6 +272,8 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		
 		epi->sockfd = fd;
 		memcpy(&epi->event, event, sizeof(struct epoll_event));
+		epi->revents = 0;
+		epi->rdy = 0;
 
 		epi = RB_INSERT(_epoll_rb_socket, &ep->rbr, epi);
 		assert(epi == NULL);
@@ -303,11 +319,27 @@ int ps_epoll_ctl(int epfd, int op, int fd, struct epoll_event *event){
 		tmp.sockfd = fd;
 		struct epitem *epi = RB_FIND(_epoll_rb_socket, &ep->rbr, &tmp);
 		if (epi) {
-			epi->event.events = event->events;
-			epi->event.events |= EPOLLERR | EPOLLHUP;
+			memcpy(&epi->event, event, sizeof(struct epoll_event));
+
+    		epi->revents &= epi->event.events;
 		} else {
 			rte_errno = -ENOENT;
 			return -1;
+		}
+		t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)ps_get_hostinfo_from_fd(fd);
+		if (block != NULL && block->proto == IPPROTO_TCP) {
+			uint32_t ready = block->pending_events;
+
+			if (block->recv_buffer && rte_ring_count(block->recv_buffer) > 0)
+				ready |= EPOLLIN;
+
+			if (block->status == PS_STATUS_ESTABLISHED)
+				ready |= EPOLLOUT;
+
+			if (ready != 0) {
+				block->pending_events = 0;
+				epoll_event_cb(ep, fd, ready);
+			}
 		}
 
 	} else {
@@ -327,15 +359,11 @@ static int ps_epoll_wait_ustack(struct eventpoll *ep, struct epoll_event* events
 		LIST_REMOVE(epi, rdlink);
 
 		epi->rdy = 0;
-		uint32_t filtered = epi->event.events & (EPOLLIN | EPOLLOUT);
-		if (filtered == 0) {
-			epi->rdy = 0;
-			ep->rdnum--;
-			continue;
-		}
 
 		memcpy(&events[cnt], &epi->event, sizeof(struct epoll_event));
-		events[cnt].events &= (EPOLLIN | EPOLLOUT);
+		events[cnt].events = epi->revents;
+
+		epi->revents = 0;
 
 		cnt++;
 		ep->rdnum--;
