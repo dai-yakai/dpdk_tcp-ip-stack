@@ -34,7 +34,6 @@ void ps_encode_udp_pkt(uint8_t* msg, unsigned char* data, uint16_t length,
 
     uint16_t udp_len = length - sizeof(struct rte_ether_hdr) - sizeof(struct rte_ipv4_hdr) - sizeof(struct rte_udp_hdr);
     udp_hdr->dgram_len = htons(udp_len + sizeof(struct rte_udp_hdr));
-    printf("udp_hdr len: %d\n", udp_hdr->dgram_len);
 
     rte_memcpy((uint8_t*)(udp_hdr + 1), data, udp_len);
 
@@ -80,7 +79,6 @@ int ps_udp_process(void* arg){
     // process DNS
     if (ntohs(udp_hdr->dst_port) == 53)    ps_dns_process(udp_mbuf);
 
-    if (ntohs(udp_hdr->dst_port) == 4433)   printf("UDP process\n");
     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
     if(local_host == NULL){
         if (ntohs(udp_hdr->dst_port) == 4433){
@@ -116,12 +114,6 @@ int ps_udp_process(void* arg){
 
     // push into recv_buffer
     int ret = rte_ring_mp_enqueue(local_host->recv_buffer, offload);
-    printf("[UDP_PROCESS_ENQ] host=%p fd=%d recv_buffer=%p ret=%d count=%u\n",
-       local_host,
-       local_host ? local_host->fd : -1,
-       local_host ? local_host->recv_buffer : NULL,
-       ret,
-       local_host && local_host->recv_buffer ? rte_ring_count(local_host->recv_buffer) : 0);
 
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     struct eventpoll* ep = table->epoll_set->head;
@@ -158,9 +150,6 @@ int ps_udp_out(struct rte_mempool* mbuf_pool){
 
             rte_ring_mp_enqueue(host->send_buffer, offload);
         } else{
-            if (ntohs(offload->sport) == 4433){
-                printf("offload->data: %ld, %s\n", offload->total_len - sizeof(struct rte_udp_hdr), offload->data);
-            }
             struct rte_mbuf* udp_buf = ps_send_udp(mbuf_pool, offload->data, data_len, 
                 offload->sip, offload->sport, host->local_mac, offload->dip, offload->dport, dstmac);
         

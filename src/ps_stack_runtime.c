@@ -78,18 +78,15 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
 }
 
 static struct rte_mempool* ps_init_dpdk_env(void){
-    printf("dpdk init begin\n");
     const char *env = getenv("USTACK_EAL_ARGS");
     int argc = 0;
     char **argv = NULL;
     if (ps_parse_eal_args(env, &argc, &argv) < 0) {
         rte_exit(EXIT_FAILURE, "USTACK_EAL_ARGS is empty or invalid\n");
     }
-    printf("dpdk init begin1\n");
     if (rte_eal_init(argc, argv) < 0) {
         rte_exit(EXIT_FAILURE, "Error with EAL initialization\n");
     }
-    printf("dpdk init begin2\n");
     // ps_free_eal_args(argc, argv);
     
     struct rte_mempool* mbuf_pool = rte_pktmbuf_pool_create("MBUF_POOL", NUM_MBUFS, 0, 0, RTE_MBUF_DEFAULT_BUF_SIZE, rte_socket_id());
@@ -115,7 +112,6 @@ static struct rte_mempool* ps_init_dpdk_env(void){
     if (ring->in_ring == NULL){
         ring->in_ring = rte_ring_create("in ring", RING_SIZE, rte_socket_id(),
                                 RING_F_SP_ENQ);
-        printf("ring: %p, ring->in_ring: %p\n", ring, ring->in_ring);
     }
     if (ring->out_ring == NULL){
         ring->out_ring = rte_ring_create("out ring", RING_SIZE, rte_socket_id(),
@@ -217,7 +213,6 @@ static int ps_packet_process(void* arg){
 
 int ps_stack_runtime(){
     struct rte_mempool* mbuf_pool = ps_init_dpdk_env();
-    printf("dpdk init success\n");
 
     // mult thread
     unsigned lcore_id = rte_lcore_id();

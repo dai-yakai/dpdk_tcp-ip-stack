@@ -118,9 +118,6 @@ int ioctl(int fd, unsigned long request, ...)
         block->non_block = !!on;
         errno = 0;
 
-        printf("[HOOK_IOCTL_FIONBIO] fd=%d inner_fd=%d nonblock=%d\n",
-               fd, inner_fd, block->non_block);
-
         return 0;
     }
 
@@ -562,7 +559,7 @@ int accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
 
 int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
     pthread_once(&hook_once, ps_hook_init_once);
-    printf("[HOOK_ACCEPT4_IN]\n");
+
     if (stack_initializing || in_ustack_internal) {
         return libc_accept4(sockfd, addr, addrlen, flags);
     }
@@ -587,9 +584,6 @@ int accept4(int sockfd, struct sockaddr *addr, socklen_t *addrlen, int flags){
         fcntl(user_fd, F_SETFD, FD_CLOEXEC);
     }
 
-
-    printf("[HOOK_ACCEPT4_OUT] listen=%d inner=%d ret=%d errno=%d\n",
-       sockfd, inner_fd, user_fd, errno);
     errno = 0;
     return user_fd;
 }
@@ -632,7 +626,7 @@ ssize_t recvfrom(int sockfd, void* buf, size_t len, int flags,
                     struct sockaddr* src_addr, socklen_t* addr_len ){
 
     pthread_once(&hook_once, ps_hook_init_once);
-    printf("recvfrom\n");
+
     if (stack_initializing || in_ustack_internal) {
         return libc_recvfrom(sockfd, buf, len, flags, src_addr, addr_len);
     }
@@ -779,8 +773,6 @@ int epoll_create(int size){
 
     int epfd = ps_epoll_create(size);
     epfd = ps_to_user_fd(epfd);
-
-    printf("epoll_create epfd=%d\n", epfd);
 
     return epfd;
 }

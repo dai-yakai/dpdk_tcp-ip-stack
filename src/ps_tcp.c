@@ -858,7 +858,6 @@ void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block){
 static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, struct rte_ipv4_hdr* ip_hdr){
     if (tcp_hdr->tcp_flags == RTE_TCP_SYN_FLAG){
         if (block->status == PS_STATUS_LISTEN){
-            printf("[server]status:listen, handle syn\n");
             t_ps_tcp_ctl_block* n_block = ps_create_ctrl_block(ip_hdr->src_addr, tcp_hdr->src_port, ip_hdr->dst_addr, tcp_hdr->dst_port);
             n_block->status = PS_STATUS_SYN_RCVD;
             n_block->snd_wnd = ntohs(tcp_hdr->rx_win);
@@ -912,9 +911,6 @@ static int ps_tcp_handle_status_syn_rcvd(t_ps_tcp_ctl_block* block, struct rte_t
             block->cwnd = block->mss;
             block->ssthresh = 65535;
             block->dup_ack_count = 0;
-
-            // block->fd = ps_get_fd_from_bitmap();
-            printf("create accept_cb\n");
 
             block->status = PS_STATUS_ESTABLISHED;
 

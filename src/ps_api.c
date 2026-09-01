@@ -271,7 +271,6 @@ int ps_listen(int fd, int backlog){
     }
 
     if (block->proto == IPPROTO_TCP){
-        printf("listen fd: %d, userfd=%d\n", block->fd, ps_to_user_fd(block->fd));
         block->status = PS_STATUS_LISTEN;
     }
 
@@ -307,8 +306,6 @@ static int ps_is_accept_queue_empty(){
 
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
     (void)addr_len;
-
-    printf("[ps_accept]\n");
 
     t_ps_tcp_ctl_block* block = (t_ps_tcp_ctl_block*)ps_get_hostinfo_from_fd(sockfd);
     if (block == NULL){
@@ -608,7 +605,6 @@ ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
     (void)flags;
     (void)addrlen;
 
-    printf("sendto\n");
     t_ps_local_host* host = (t_ps_local_host*)ps_get_hostinfo_from_fd(sockfd);
     if (host == NULL)   return -1;
 

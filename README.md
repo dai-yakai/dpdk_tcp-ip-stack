@@ -6,7 +6,7 @@ export RTE_SDK=/home/dpdk-stable-19.08.2
 export RTE_TARGET=x86_64-native-linux-gcc
 export LD_LIBRARY_PATH=$PWD/build:$RTE_SDK/$RTE_TARGET/lib:$LD_LIBRARY_PATH
 
-export USTACK_EAL_ARGS="-l 0-2 -n 4 --proc-type=primary --file-prefix=ustack"
+export USTACK_EAL_ARGS="-l 0-2 -n 4 --proc-type=primary --file-prefix=ustack --log-level=error"
 ```
 3. Set DPDK NIC
 ```shell
@@ -21,7 +21,7 @@ make -f Makefile.lib
 
 # APP
 ## QUIC transport protocol(UDP)
-Quiche-0.29.3(https://github.com/cloudflare/quiche) is tested in P-stack.
+aioquic-1.3.0(https://github.com/aiortc/aioquic) is tested in P-stack.
 ```shell
 cd ./app
 git clone https://github.com/aiortc/aioquic.git
@@ -44,30 +44,99 @@ python3 /home/aioquic/examples/http3_server.py \
   --host 192.168.137.225 \
   --port 4433
 # UDP client
- python3 examples/http3_client.py   --ca-certs /tmp/quic.crt   https://192.168.137.225:4433/index.html
-
+python3 examples/http3_client.py  --insecure https://192.168.137.225:4433/index.html
 ```
+![result](/assets/Quic_server.png)
+![result](/assets/Quic_client.png)
 
 ## Redis(Long TCP connection)
 Redis-8.0.0 is tested in P-stack. 
-```shell
-
+1. An example configure file for redis
+```C
+bind 192.168.137.225
+port 6379
+protected-mode no
+daemonize no
+save ""
+appendonly no
+io-threads 1
 ```
+2. Starting commands
+```shell
+LD_PRELOAD=$PWD/build/libustack.so /home/d/redis-8.10.1/src/redis-server /tmp/redis-ustack.conf
 
+./redis-benchmark -h 192.168.137.225 -p 6379 -n 100000 -c 10 -P 16 ping
+```
+![result](/assets/redis_start.png)
+![result](/assets/redis_result.png)
 
 ## Nginx(Short TCP connection)
 Nginx-1.26.2 is tested in P-stack.
+### Setting
+1. An example configure file for Nginx 
+```C
+daemon off;
+master_process off;
+worker_processes 1;
+
+events {
+    worker_connections 1024;
+    use epoll;
+}
+
+http {
+    access_log off;
+    error_log /dev/stderr info;
+
+    server {
+        listen 6379;
+        server_name _;
+
+        location / {
+            return 200 "hello ustack nginx\n";
+        }
+    }
+}
+```
+2. Starting commands
 ```shell
 LD_PRELOAD=$PWD/build/libustack.so /home/d/nginx-debug/sbin/nginx -c /tmp/nginx-ustack.conf
+
+curl -v http://192.168.137.225:6379/
 ```
+![result](/assets/nginx_start.png)
+![result](/assets/nginx_result.png)
 
 ## FRR
+### Setting
+1. Adding dummy interface(bound to DPDK) for FRR recognition
 ```shell
 ip link add ustack0 type dummy
 ip addr add 192.168.137.225/32 dev ustack0
 ip link set ustack0 up
 ```
+2. An configure file example for FRR:
+```C
+hostname r1
+password zebra
+enable password zebra
+log stdout debugging
 
-```shell
-LD_PRELOAD=/home/d/dpdk/patronus-stack/build/libustack.so /usr/lib/frr/bgpd   -f /tmp/bgpd-r1.conf   -A 127.0.0.1   -n   --log stdout   --log-level debug
+router bgp 65001
+ bgp router-id 1.1.1.1
+ no bgp ebgp-requires-policy
+ neighbor 192.168.137.223 remote-as 65002
 ```
+3. Starting commands
+```shell
+# R1
+LD_PRELOAD=/home/d/dpdk/patronus-stack/build/libustack.so /usr/lib/frr/bgpd   -f /tmp/bgpd-r1.conf   -A 127.0.0.1   -n   --log stdout   --log-level debug
+vtysh -c "show bgp summary"
+
+# R2
+/usr/lib/frr/bgpd   -f /tmp/bgpd-r2.conf   -A 127.0.0.1   -n   --log stdout   --log-level debug
+vtysh -c "show bgp summary"
+```
+
+![result](/assets/R1-start.png)
+![result](/assets/R1-result.png)

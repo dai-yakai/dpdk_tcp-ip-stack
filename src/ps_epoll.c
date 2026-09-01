@@ -87,7 +87,7 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
 	if (!epi) {
 		t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)ps_get_hostinfo_from_fd(sockid);
         if (block->proto == IPPROTO_UDP){
-			printf("[UDP_PROCESS_WAKE] ep=%p fd=%d event=EPOLLIN\n", ep, block->fd);
+			// printf("[UDP_PROCESS_WAKE] ep=%p fd=%d event=EPOLLIN\n", ep, block->fd);
 			pthread_mutex_unlock(&ep->mtx);
 			return -1;
 		}
