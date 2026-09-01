@@ -90,6 +90,19 @@ static int ps_tcp_send_keep_alive_pkt(struct rte_mempool* pool, t_ps_tcp_ctl_blo
     return 0;
 }
 
+// empty ---> return 1
+int ps_is_accept_queue_empty(){
+    t_ps_tcp_table* table = ps_get_tcp_table_instance();
+    t_ps_tcp_ctl_block* iter;
+    for (iter = table->tcp_block_link->head; iter != NULL; iter = iter->next){
+        if (iter->fd == -1){
+            return 0;
+        }
+    } 
+
+    return 1;
+}
+
 
 void ps_tcp_keepalive_timeout(void *arg){
     t_ps_tcp_ctl_block *block = (t_ps_tcp_ctl_block *)arg;
@@ -983,7 +996,7 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
     if (tcp_hdr->tcp_flags & RTE_TCP_SYN_FLAG){
         // TODO --- warning
     }
-    if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG){
+    if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG | data_len > 0){
         uint32_t seq = ntohl(tcp_hdr->sent_seq);
         if (seq == block->rcv_nxt) {
             ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);

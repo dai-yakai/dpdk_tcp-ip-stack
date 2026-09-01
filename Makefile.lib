@@ -15,7 +15,8 @@ COMMON_SRCS := \
 	src/ps_pkt.c \
 	src/ps_time_wheel.c \
     src/ps_stack_runtime.c \
-    src/ps_read_env_val.c
+    src/ps_read_env_val.c \
+	src/ps_select.c
 
 HOOK_SRCS := \
 	src/ps_preload.c

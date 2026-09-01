@@ -291,19 +291,6 @@ static t_ps_tcp_ctl_block* ps_get_accpet_block(uint16_t dport){
     return NULL;
 }
 
-// empty ---> return 1
-static int ps_is_accept_queue_empty(){
-    t_ps_tcp_table* table = ps_get_tcp_table_instance();
-    t_ps_tcp_ctl_block* iter;
-    for (iter = table->tcp_block_link->head; iter != NULL; iter = iter->next){
-        if (iter->fd == -1){
-            return 0;
-        }
-    } 
-
-    return 1;
-}
-
 int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
     (void)addr_len;
 

@@ -15,6 +15,7 @@
 
 #include "ps_api.h"
 #include "ps_epoll.h"
+#include "ps_select.h"
 
 extern pthread_once_t hook_once;
 extern int (*libc_socket)(int, int, int);

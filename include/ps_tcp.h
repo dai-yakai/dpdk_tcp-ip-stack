@@ -255,4 +255,5 @@ void ps_tcp_retransmit_timeout(void* arg);
 void ps_tcp_time_wait_timeout(void* arg);
 void ps_tcp_persist_timeout(void* arg);
 void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block);
+int ps_is_accept_queue_empty();
 #endif

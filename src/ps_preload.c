@@ -39,6 +39,8 @@ ssize_t (*libc_recvmsg)(int, struct msghdr*, int);
 ssize_t (*libc_readv)(int fd, const struct iovec *iov, int iovcnt);
 ssize_t (*libc___read_chk)(int, void *, size_t, size_t);
 
+int (*libc_select)(int, fd_set*, fd_set*, fd_set*, struct timeval *);
+
 void ps_hook_init_once(void){
     libc_socket = dlsym(RTLD_NEXT, "socket");
     libc_bind = dlsym(RTLD_NEXT, "bind");
@@ -71,6 +73,8 @@ void ps_hook_init_once(void){
     libc_recvmsg = dlsym(RTLD_NEXT, "recvmsg");
     libc_readv = dlsym(RTLD_NEXT, "readv");
     libc___read_chk = dlsym(RTLD_NEXT, "__read_chk");
+
+    libc_select = dlsym(RTLD_NEXT, "select");
 }   
 
 void ps_stack_init_once(){
@@ -836,6 +840,111 @@ int epoll_pwait(int epfd, struct epoll_event *events,
 
     int inner_epfd = ps_to_inner_fd(epfd);
     return ps_epoll_wait(inner_epfd, events, maxevents, timeout);
+}
+
+
+
+int select(int nfds, fd_set* readfds, fd_set* writefds, fd_set* exceptfds, struct timeval* timeout){
+    pthread_once(&hook_once, ps_hook_init_once);
+
+    if (stack_initializing || in_ustack_internal) {
+        return libc_select(nfds, readfds, writefds, exceptfds, timeout);
+    }
+
+    fd_set orig_read;
+    fd_set orig_write;
+    fd_set inner_read;
+    fd_set inner_write;
+    fd_set out_read;
+    fd_set out_write;
+    fd_set out_except;
+
+    int inner_nfds = 0;
+    int has_ustack = 0;
+
+    if (readfds)
+        orig_read = *readfds;
+    if (writefds)
+        orig_write = *writefds;
+
+    FD_ZERO(&inner_read);
+    FD_ZERO(&inner_write);
+    FD_ZERO(&out_read);
+    FD_ZERO(&out_write);
+    FD_ZERO(&out_except);
+
+    for (int userfd = 0; userfd < nfds; userfd++) {
+        int want_read = readfds && FD_ISSET(userfd, &orig_read);
+        int want_write = writefds && FD_ISSET(userfd, &orig_write);
+
+        if (!want_read && !want_write)
+            continue;
+
+        if (!ps_is_ustack_fd(userfd))
+            continue;
+
+        int innerfd = ps_to_inner_fd(userfd);
+        if (innerfd < 0)
+            continue;
+
+        has_ustack = 1;
+
+        if (want_read)
+            FD_SET(innerfd, &inner_read);
+
+        if (want_write)
+            FD_SET(innerfd, &inner_write);
+
+        if (innerfd + 1 > inner_nfds)
+            inner_nfds = innerfd + 1;
+    }
+
+    if (!has_ustack) {
+        return libc_select(nfds, readfds, writefds, exceptfds, timeout);
+    }
+
+    int ret = ps_select(inner_nfds,
+                        readfds ? &inner_read : NULL,
+                        writefds ? &inner_write : NULL,
+                        NULL,
+                        timeout);
+
+    if (ret <= 0) {
+        if (readfds)
+            FD_ZERO(readfds);
+        if (writefds)
+            FD_ZERO(writefds);
+        if (exceptfds)
+            FD_ZERO(exceptfds);
+        return ret;
+    }
+
+    int total = 0;
+
+    for (int innerfd = 0; innerfd < inner_nfds; innerfd++) {
+        int userfd = ps_to_user_fd(innerfd);
+        if (userfd < 0)
+            continue;
+
+        if (readfds && FD_ISSET(innerfd, &inner_read)) {
+            FD_SET(userfd, &out_read);
+            total++;
+        }
+
+        if (writefds && FD_ISSET(innerfd, &inner_write)) {
+            FD_SET(userfd, &out_write);
+            total++;
+        }
+    }
+
+    if (readfds)
+        *readfds = out_read;
+    if (writefds)
+        *writefds = out_write;
+    if (exceptfds)
+        *exceptfds = out_except;
+
+    return total;
 }
 
 __attribute__((constructor))
