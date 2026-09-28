@@ -7,6 +7,8 @@ export RTE_TARGET=x86_64-native-linux-gcc
 export LD_LIBRARY_PATH=$PWD/build:$RTE_SDK/$RTE_TARGET/lib:$LD_LIBRARY_PATH
 
 export USTACK_EAL_ARGS="-l 0-2 -n 4 --proc-type=primary --file-prefix=ustack --log-level=error"
+
+sudo ethtool -K ens160 tso off gso off gro off
 ```
 3. Set DPDK NIC
 ```shell
@@ -18,6 +20,12 @@ bash init_dpdk.sh [NIC device name]
 ```shell
 make -f Makefile.lib
 ```
+
+# Test result
+## redis
+-P 16
+linux kernal 366300.38
+DPDK 83682.01      
 
 # APP
 ## QUIC transport protocol(UDP)
@@ -140,3 +148,16 @@ vtysh -c "show bgp summary"
 
 ![result](/assets/R1-start.png)
 ![result](/assets/R1-result.png)
+
+
+## iperf3
+```shell
+LD_PRELOAD=$PWD/build/libustack.so \
+iperf3 -s -B 192.168.137.225 -p 5201
+
+
+iperf3 -c 192.168.137.225 -p 5201 -t 10
+```
+
+
+set environment LD_PRELOAD /home/d/dpdk/patronus-stack/build/libustack.so

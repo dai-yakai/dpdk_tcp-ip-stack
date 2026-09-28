@@ -8,6 +8,38 @@ struct rte_mempool* tcp_mbuf_pool = NULL;
 static uint32_t tcp_ring_id = 0;
 
 
+// response ack
+// must update block->rcv_nxt and block->snd_nxt before excuting the function
+static int ps_tcp_send_ack_pkt(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
+    if (block->delayed_ack_pending){
+        ps_timer_del(&tcp_timer_wheel, &block->delayed_ack_timer);
+        block->delayed_ack_pending = 0;
+        block->delayed_ack_count = 0;
+    }
+    
+    t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
+    if (ack_fragment == NULL){
+        printf("ps_tcp_handle_status_established: rte_malloc error\n");
+        return -1;
+    }
+    memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
+    ack_fragment->dst_port = tcp_hdr->src_port;
+    ack_fragment->src_port = tcp_hdr->dst_port;
+
+    ack_fragment->sent_seq = block->snd_nxt;
+    ack_fragment->recv_ack = block->rcv_nxt;
+
+    ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
+    ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
+    ack_fragment->data_off = 0x50;
+    ack_fragment->data = NULL;
+    ack_fragment->data_len = 0;
+
+    rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
+        
+    return 0;
+}
+
 //////////////////////////////////////////////////////////////////////
 /*
     * timeout callback function for tcp stack
@@ -199,6 +231,22 @@ void ps_tcp_time_wait_timeout(void* arg){
     printf("time wait cb success\n");
 }
 
+// delay ack timer
+void ps_tcp_delayed_ack(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
+    block->delayed_ack_count++;
+
+    if (block->delayed_ack_count >= 2) {
+        ps_tcp_send_ack_pkt(block, tcp_hdr);
+        return;
+    }
+
+    block->delayed_ack_pending = 1;
+    ps_timer_mod(&tcp_timer_wheel,
+                &block->delayed_ack_timer,
+                10);
+}
+
+
 
 static void ps_tcp_send_persist_probe(t_ps_tcp_ctl_block* block){
     t_ps_tcp_fragment *probe = rte_malloc("persist probe", sizeof(t_ps_tcp_fragment), 0);
@@ -326,6 +374,123 @@ static int ps_tcp_send_recv_buffer(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr
     return 0;
 }
 
+static struct rte_mbuf* ps_mbuf_deep_copy(struct rte_mbuf* src)
+{
+    uint32_t len = rte_pktmbuf_pkt_len(src);
+
+    struct rte_mbuf* dst = rte_pktmbuf_alloc(src->pool);
+    if (dst == NULL) {
+        return NULL;
+    }
+
+    void* dst_data = rte_pktmbuf_append(dst, len);
+    if (dst_data == NULL) {
+        rte_pktmbuf_free(dst);
+        return NULL;
+    }
+
+    rte_memcpy(dst_data, rte_pktmbuf_mtod(src, void*), len);
+
+    dst->port = src->port;
+    dst->ol_flags = src->ol_flags;
+    dst->packet_type = src->packet_type;
+    dst->l2_len = src->l2_len;
+    dst->l3_len = src->l3_len;
+    dst->l4_len = src->l4_len;
+
+    return dst;
+}
+
+void ps_send_tcp_out_of_order_queue(t_ps_tcp_ctl_block* block, struct rte_mbuf* tcp_mbuf, uint32_t seq){
+
+    t_ps_ooo_queue_node* new_node = rte_malloc("t_ps_ooo_queue_node", sizeof(t_ps_ooo_queue_node), 0);
+    memset(new_node, 0, sizeof(t_ps_ooo_queue_node));
+    new_node->seq = seq;
+
+    new_node->pkt = ps_mbuf_deep_copy(tcp_mbuf);
+
+    if (block->ooo_queue_head == NULL){
+        block->ooo_queue_head = new_node;
+        return;
+    }
+
+    if (block->ooo_queue_head->seq > seq){
+        new_node->next = block->ooo_queue_head;
+        block->ooo_queue_head = new_node;
+        return;
+    }
+    if (block->ooo_queue_head->seq == seq){
+        rte_pktmbuf_free(new_node->pkt);
+        rte_free(new_node);
+        return;
+    }
+
+    // in-order list
+    t_ps_ooo_queue_node* node = block->ooo_queue_head;
+    while(1){
+        if (node->next == NULL || node->next->seq >= seq) break;
+        node = node->next;
+    }
+
+    if (node->seq == seq){
+        rte_pktmbuf_free(new_node->pkt);
+        rte_free(new_node);
+        return;
+    }
+
+    t_ps_ooo_queue_node* tmp = node->next;
+    node->next = new_node;
+    new_node->next = tmp;
+
+    return;
+}
+
+
+int ps_tcp_handle_ooo_queue(t_ps_tcp_ctl_block* block, uint32_t expected_next_seq){
+    while (block->ooo_queue_head != NULL &&
+           PS_SEQ_LT(block->ooo_queue_head->seq, expected_next_seq)) {
+        t_ps_ooo_queue_node* old = block->ooo_queue_head;
+        block->ooo_queue_head = old->next;
+        rte_pktmbuf_free(old->pkt);
+        rte_free(old);
+    }
+    
+    if (block->ooo_queue_head == NULL){
+        return 0;
+    }
+    if (block->ooo_queue_head->seq != expected_next_seq){
+        return 0;
+    }
+
+    
+
+    while(block->ooo_queue_head != NULL){
+        t_ps_ooo_queue_node* node = block->ooo_queue_head;
+        if (expected_next_seq != node->seq) break;
+        // send to recv_buffer
+        struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(node->pkt, struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
+        struct rte_tcp_hdr* tcp_hdr = 
+            (struct rte_tcp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
+        
+        uint32_t ip_hdr_len = 20;
+        int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
+        ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
+
+        block->ooo_queue_head = node->next;
+        
+        uint8_t hdr_len = tcp_hdr->data_off >> 4;
+        int data_len = total_len - hdr_len * 4;
+        block->rcv_nxt += data_len;
+        expected_next_seq = block->rcv_nxt;
+
+        rte_pktmbuf_free(node->pkt);
+        rte_free(node);
+    }
+    
+
+    return 1;
+}
+
 void ps_encode_tcp_pkt(uint8_t* msg, 
     uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
     t_ps_tcp_fragment* fragment){
@@ -366,6 +531,13 @@ void ps_encode_tcp_pkt(uint8_t* msg,
     tcp_hdr->tcp_flags = fragment->tcp_flags;
     tcp_hdr->data_off = fragment->data_off;
     tcp_hdr->tcp_urp = fragment->tcp_urp;
+
+    uint16_t option_bytes = fragment->option_len * sizeof(fragment->option[0]);
+
+    if (option_bytes > 0) {
+        rte_memcpy((uint8_t *)(tcp_hdr + 1), fragment->option, option_bytes);
+    }
+
 
     if (fragment->data != NULL){
         uint16_t tcp_hdr_len = sizeof(struct rte_tcp_hdr) + fragment->option_len * sizeof(uint32_t);
@@ -570,31 +742,7 @@ static t_ps_tcp_fragment *ps_tcp_fragment_cut(t_ps_tcp_fragment *fragment, uint3
 }
 
 
-// response ack
-// must update block->rcv_nxt and block->snd_nxt before excuting the function
-static int ps_tcp_send_ack_pkt(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr){
-    t_ps_tcp_fragment* ack_fragment = rte_malloc("ps tcp ack fragment", sizeof(t_ps_tcp_fragment), 0);
-    if (ack_fragment == NULL){
-        printf("ps_tcp_handle_status_established: rte_malloc error\n");
-        return -1;
-    }
-    memset(ack_fragment, 0, sizeof(t_ps_tcp_fragment));
-    ack_fragment->dst_port = tcp_hdr->src_port;
-    ack_fragment->src_port = tcp_hdr->dst_port;
 
-    ack_fragment->sent_seq = block->snd_nxt;
-    ack_fragment->recv_ack = block->rcv_nxt;
-
-    ack_fragment->tcp_flags = RTE_TCP_ACK_FLAG;
-    ack_fragment->rx_win = PS_TCP_INIT_WINDOW;
-    ack_fragment->data_off = 0x50;
-    ack_fragment->data = NULL;
-    ack_fragment->data_len = 0;
-
-    rte_ring_mp_enqueue(block->send_buffer, (void*)ack_fragment);
-        
-    return 0;
-}
 
 
 /**
@@ -668,7 +816,7 @@ struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
 
     struct rte_mbuf* mbuf = PS_PKTMBUF_ALLOC(mbuf_pool);
     if (!mbuf){
-        rte_exit(EXIT_FAILURE, "ps_send_tcp: rte_pktmbuf_alloc FAILE\n");
+        rte_exit(EXIT_FAILURE, "ps_send_tcp: rte_pktmbuf_alloc FAILE, avail=%u, in_use=%u\n", rte_mempool_avail_count(mbuf_pool), rte_mempool_in_use_count(mbuf_pool));
 
         return NULL;
     }
@@ -861,6 +1009,15 @@ void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block){
     if (block->recv_buffer) rte_free(block->recv_buffer);
 
     ps_epoll_remove_fd_from_all(block->fd);
+
+
+    while (block->ooo_queue_head != NULL) {
+        t_ps_ooo_queue_node *node = block->ooo_queue_head;
+        block->ooo_queue_head = node->next;
+        if (node->pkt) rte_pktmbuf_free(node->pkt);
+        rte_free(node);
+    }
+
     // ps_set_fd_in_bitmap(block->fd);
     rte_free(block);
 }
@@ -883,6 +1040,44 @@ static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp
             }
             memset(tcp_fragment, 0, sizeof(t_ps_tcp_fragment));
 
+            static const uint8_t synack_options_with_wscale[] = {
+                2, 4, 0x05, 0xb4,          // MSS = 1460
+                1,                         // NOP
+                3, 3, PS_TCP_LOCAL_WSCALE  // Window Scale = 3
+            };
+
+            static const uint8_t synack_options_no_wscale[] = {
+                2, 4, 0x05, 0xb4           // MSS = 1460
+            };
+
+            uint8_t peer_wscale = 0;
+            int peer_supports_wscale = ps_tcp_parse_wscale(tcp_hdr, &peer_wscale);
+
+            if (peer_supports_wscale) {
+                n_block->snd_wscale = peer_wscale;
+                n_block->rcv_wscale = PS_TCP_LOCAL_WSCALE;
+
+                n_block->wscale_negotiated = 1;
+            }
+
+            if (peer_supports_wscale) {
+                tcp_fragment->option_len = 2;  // 2 * uint32_t = 8 字节
+
+                memcpy((uint8_t *)tcp_fragment->option,
+                    synack_options_with_wscale,
+                    sizeof(synack_options_with_wscale));
+
+                tcp_fragment->data_off = 0x70; // 20 + 8 = 28 B
+            } else {
+                tcp_fragment->option_len = 1;  // 1 * uint32_t = 4 字节
+
+                memcpy((uint8_t *)tcp_fragment->option,
+                    synack_options_no_wscale,
+                    sizeof(synack_options_no_wscale));
+
+                tcp_fragment->data_off = 0x60; // 20 + 4 = 24 B
+            }
+
             tcp_fragment->src_port = tcp_hdr->dst_port;
             tcp_fragment->dst_port = tcp_hdr->src_port;
             tcp_fragment->sent_seq = n_block->snd_nxt;
@@ -890,7 +1085,7 @@ static int ps_tcp_handle_status_listen(t_ps_tcp_ctl_block* block, struct rte_tcp
         
             tcp_fragment->rx_win = PS_TCP_INIT_WINDOW;
 
-            tcp_fragment->data_off = 0x50;
+            // tcp_fragment->data_off = 0x50;
             tcp_fragment->data = NULL;
             tcp_fragment->data_len = 0;
             tcp_fragment->tcp_flags = (RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG);
@@ -987,8 +1182,7 @@ static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_t
 }
 
 
-// TODO： 延迟ACK
-static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
+static int ps_tcp_handle_status_established(struct rte_mbuf* tcp_mbuf, t_ps_tcp_ctl_block* block, struct rte_tcp_hdr* tcp_hdr, int total_len){
     uint8_t hdr_len = tcp_hdr->data_off >> 4;
     int data_len = total_len - hdr_len * 4;
     uint8_t is_payload = 0;
@@ -996,28 +1190,46 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
     if (tcp_hdr->tcp_flags & RTE_TCP_SYN_FLAG){
         // TODO --- warning
     }
-    if (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG | data_len > 0){
+    if ((tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG) || data_len > 0){
         uint32_t seq = ntohl(tcp_hdr->sent_seq);
         if (seq == block->rcv_nxt) {
             ps_tcp_send_recv_buffer(block, tcp_hdr, total_len);
             block->rcv_nxt = seq + data_len;
 
-            // TODO: delayed ack
-            ps_tcp_send_ack_pkt(block, tcp_hdr);
+            int ooo_drained = ps_tcp_handle_ooo_queue(block, seq + data_len);
 
-            if (block->fd > 0){
+            /*
+            * 如果此前因 rcv_nxt 缺口发送过 Dup ACK，则当前包填补了该缺口。
+            * drain 后立即发送新的累计 ACK。
+            */
+            int ooo_gap_filled =
+                block->ooo_dup_ack_sent &&
+                block->ooo_dup_ack_seq == seq;
+
+            if (ooo_gap_filled || ooo_drained > 0) {
+                block->ooo_dup_ack_sent = 0;
+                block->ooo_dup_ack_seq = 0;
+
+                ps_tcp_send_ack_pkt(block, tcp_hdr);
+            } else if (data_len < PS_TCP_MSS ||
+                    (tcp_hdr->tcp_flags & RTE_TCP_PSH_FLAG)) {
+                ps_tcp_send_ack_pkt(block, tcp_hdr);
+            } else {
+                ps_tcp_delayed_ack(block, tcp_hdr);
+            }
+
+            if (block->fd > 0) {
                 t_ps_tcp_table* table = ps_get_tcp_table_instance();
                 struct eventpoll* ep = table->epoll_set->head;
-                for (; ep != NULL; ep = ep->next){
-                    // TODO?
-                    // printf("established psh block fd: %d\n", block->fd);
-                    // printf("[WAKE_CONN] fd=%d sport=%u\n", block->fd, ntohs(block->sport));
+
+                for (; ep != NULL; ep = ep->next) {
                     epoll_event_cb(ep, block->fd, EPOLLIN);
                 }
-            }else{
-                // accept()
+            } else {
                 block->pending_events |= EPOLLIN;
-                t_ps_tcp_ctl_block* listen_block = ps_search_ctrl_block(0, 0, 0, block->dport);
+
+                t_ps_tcp_ctl_block* listen_block =
+                    ps_search_ctrl_block(0, 0, 0, block->dport);
 
                 if (listen_block != NULL) {
                     t_ps_tcp_table* table = ps_get_tcp_table_instance();
@@ -1028,6 +1240,14 @@ static int ps_tcp_handle_status_established(t_ps_tcp_ctl_block* block, struct rt
                     }
                 }
             }
+        }else if (PS_SEQ_LT(seq, block->rcv_nxt)) {
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
+        }
+        else{
+            // recv out-of order pkt
+            // add into out-of order queue
+            ps_send_tcp_out_of_order_queue(block, tcp_mbuf, seq);
+            ps_tcp_send_ack_pkt(block, tcp_hdr);
         }
     }
     if (tcp_hdr->tcp_flags & RTE_TCP_ACK_FLAG){
@@ -1234,11 +1454,8 @@ static int ps_tcp_handle_status_time_wait(t_ps_tcp_ctl_block* block, struct rte_
     return 0;
 }
 
-int ps_tcp_process(void* arg){
-    struct rte_mbuf* tcp_mbuf = (struct rte_mbuf*)arg;
-
+int ps_tcp_process(struct rte_mbuf* tcp_mbuf){
     struct rte_ipv4_hdr* ipv4_hdr = rte_pktmbuf_mtod_offset(tcp_mbuf, struct rte_ipv4_hdr*, sizeof(struct rte_ether_hdr));
-
     struct rte_tcp_hdr* tcp_hdr = 
         (struct rte_tcp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
     
@@ -1286,7 +1503,8 @@ int ps_tcp_process(void* arg){
 
             uint32_t ip_hdr_len = 20;
             int total_len = ntohs(ipv4_hdr->total_length) - ip_hdr_len;
-            ps_tcp_handle_status_established(ctrl_block, tcp_hdr, total_len);
+            ps_tcp_handle_status_established(tcp_mbuf, ctrl_block, tcp_hdr, total_len);
+
             break;
         }
 
@@ -1327,6 +1545,8 @@ int ps_tcp_process(void* arg){
             ps_tcp_handle_status_time_wait(ctrl_block, tcp_hdr);
             break;
         }
+
+        PS_PKTMBUF_FREE(tcp_mbuf);
     }
 
     return 0;

@@ -337,6 +337,13 @@ int ps_accept(int sockfd, struct sockaddr* addr, socklen_t* addr_len){
 }
 
 static int ps_tcp_sent_syn_fragment(t_ps_tcp_ctl_block* block){
+    static const uint8_t syn_options[] = {
+        2, 4, 0x05, 0xb4,          // MSS = 1460
+        1,                         // NOP
+        3, 3, 3                    // Window Scale = 3
+    };
+    
+    
     t_ps_tcp_fragment* tcp_fragment = rte_malloc("tcp fragment1", sizeof(t_ps_tcp_fragment), 0);
     if (tcp_fragment == NULL){
         return -1;
@@ -349,7 +356,10 @@ static int ps_tcp_sent_syn_fragment(t_ps_tcp_ctl_block* block){
 
     tcp_fragment->rx_win = PS_TCP_INIT_WINDOW;
 
-    tcp_fragment->data_off = 0x50;
+    tcp_fragment->option_len = 2;  // 2 * uint32_t = 8 bytes
+    memcpy((uint8_t *)tcp_fragment->option, syn_options, sizeof(syn_options));
+
+    tcp_fragment->data_off = 0x70;
     tcp_fragment->data = NULL;
     tcp_fragment->data_len = 0;
 
@@ -477,7 +487,7 @@ ssize_t ps_recv(int fd, void* buf, size_t len, int flags){
     return length;
 }
 
-
+uint32_t send_alloc_count = 0;
 ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     (void)flags;
 
@@ -485,6 +495,10 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     if (block == NULL){
         printf("ps_listen get block NULL\n");
         return -1;
+    }
+
+    if (len > block->mss) {
+        len = block->mss;
     }
 
     ssize_t length = 0;
@@ -507,8 +521,20 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
         fragment->data_off = 0x50;
         
         fragment->data = rte_malloc("fragment data", len + 1, 0);
-        if (fragment->data == NULL){
-            printf("ps_send rte_malloc error\n");
+        send_alloc_count++;
+        if (fragment->data == NULL) {
+            fprintf(stderr,
+                    "[ps_send] rte_malloc FAILED: alloc_count:%d len=%zu, alloc_size=%zu, "
+                    "fragment=%p, errno=%d (%s)\n",
+                    send_alloc_count,
+                    (size_t)len,
+                    (size_t)len + 1,
+                    (void *)fragment,
+                    rte_errno,
+                    rte_strerror(rte_errno));
+
+            rte_malloc_dump_stats(stderr, NULL);
+
             return -1;
         }
         memset(fragment->data, 0, len+1);

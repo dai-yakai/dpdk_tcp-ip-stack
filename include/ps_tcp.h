@@ -22,6 +22,8 @@
 #include "ps_time_wheel.h"
 #include "ps_pkt.h"
 
+#define PS_TCP_LOCAL_WSCALE 3U
+
 #define PS_SEQ_LT(a, b)   ((int32_t)((a) - (b)) < 0)
 #define PS_SEQ_LEQ(a, b)  ((int32_t)((a) - (b)) <= 0)
 #define PS_SEQ_GT(a, b)   ((int32_t)((a) - (b)) > 0)
@@ -31,7 +33,8 @@
 #define PS_TCP_OPTION       10
 #define PS_TCP_RING_SIZE    1024
 #define PS_TCP_MAX_SEQ      4294967296    // 2^32
-#define PS_TCP_INIT_WINDOW  14600
+// #define PS_TCP_INIT_WINDOW  14600
+#define PS_TCP_INIT_WINDOW  65535U
 #define PS_TCP_SEND_BUFFER_NAME_LEN     32
 #define PS_TCP_MSS 1460
 
@@ -104,6 +107,13 @@ typedef struct s_ps_tcp_rtxq_node{
     struct s_ps_tcp_rtxq_node* next;
 } t_ps_tcp_rtxq_node;
 
+// ooo queue node
+typedef struct s_ps_ooo_queue_node{
+    struct rte_mbuf* pkt;
+    uint32_t seq;
+
+    struct s_ps_ooo_queue_node* next;
+} t_ps_ooo_queue_node;
 
 // tcb
 typedef struct s_ps_tcp_ctl_block{
@@ -128,6 +138,10 @@ typedef struct s_ps_tcp_ctl_block{
 
     uint32_t snd_wnd;       // (remote)announce recvd window from host to remote
     uint32_t rcv_wnd;       // (host)announce recvd window from remote to host
+
+    uint32_t snd_wscale;
+    uint32_t rcv_wscale;
+    uint8_t wscale_negotiated;
 
     // retransmission queue
     t_ps_tcp_rtxq_node* recvq_head;
@@ -158,6 +172,10 @@ typedef struct s_ps_tcp_ctl_block{
 
     uint8_t is_bind_address;
 
+    t_ps_ooo_queue_node* ooo_queue_head;
+    uint32_t ooo_dup_ack_sent;
+    uint32_t ooo_dup_ack_seq;
+
     // persist timer
     t_ps_timer_node persist_timer;
     uint8_t persist_active;
@@ -176,6 +194,12 @@ typedef struct s_ps_tcp_ctl_block{
     t_ps_timer_node retransmit_timer;
     uint32_t rto_ms;
     uint8_t retransmit_count;
+
+    // delay-ack timer
+    t_ps_timer_node delayed_ack_timer;
+    uint16_t delayed_ack_count;
+    uint8_t delayed_ack_pending;
+    
 } t_ps_tcp_ctl_block;
 
 typedef struct s_ps_tcp_ctl_block_link{
@@ -227,6 +251,55 @@ ps_get_tcp_table_instance(void){
 }
 
 
+#define PS_TCP_OPT_EOL       0
+#define PS_TCP_OPT_NOP       1
+#define PS_TCP_OPT_MSS       2
+#define PS_TCP_OPT_WSCALE    3
+
+static int ps_tcp_parse_wscale(const struct rte_tcp_hdr *tcp_hdr,
+                               uint8_t *wscale)
+{
+    const uint8_t *opts = (const uint8_t *)(tcp_hdr + 1);
+    uint8_t tcp_hdr_len = (tcp_hdr->data_off >> 4) * 4;
+
+    if (tcp_hdr_len < sizeof(struct rte_tcp_hdr) || tcp_hdr_len > 60) {
+        return 0;
+    }
+
+    uint8_t option_len = tcp_hdr_len - sizeof(struct rte_tcp_hdr);
+
+    for (uint8_t pos = 0; pos < option_len; ) {
+        uint8_t kind = opts[pos];
+
+        if (kind == PS_TCP_OPT_EOL) {
+            break;
+        }
+
+        if (kind == PS_TCP_OPT_NOP) {
+            pos++;
+            continue;
+        }
+
+        if (pos + 1 >= option_len) {
+            break;
+        }
+
+        uint8_t len = opts[pos + 1];
+        if (len < 2 || pos + len > option_len) {
+            break;
+        }
+
+        if (kind == PS_TCP_OPT_WSCALE && len == 3) {
+            *wscale = opts[pos + 2] > 14 ? 14 : opts[pos + 2];
+            return 1;
+        }
+
+        pos += len;
+    }
+
+    return 0;
+}
+
 // extern
 void ps_encode_tcp_pkt(uint8_t* msg, 
     uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
@@ -236,7 +309,7 @@ struct rte_mbuf* ps_send_tcp(struct rte_mempool* mbuf_pool,
     uint32_t sip, uint8_t* smac, uint32_t dip, uint8_t* dmac,
     t_ps_tcp_fragment* fragment);
 
-int ps_tcp_process(void* arg);
+int ps_tcp_process(struct rte_mbuf* tcp_mbuf);
 int ps_tcp_out(struct rte_mempool* mbuf_pool);
 t_ps_tcp_ctl_block* ps_create_ctrl_block(uint32_t sip, uint16_t sport,
         uint32_t dip, uint16_t dport);
@@ -256,4 +329,5 @@ void ps_tcp_time_wait_timeout(void* arg);
 void ps_tcp_persist_timeout(void* arg);
 void ps_tcp_destroy_block(t_ps_tcp_ctl_block *block);
 int ps_is_accept_queue_empty();
+
 #endif

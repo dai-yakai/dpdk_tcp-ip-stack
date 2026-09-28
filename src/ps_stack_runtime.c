@@ -17,7 +17,7 @@
 #include "ps_config.h"
 
 #define NUM_MBUFS (16384 - 1)
-#define BURST_SIZE 2
+#define BURST_SIZE 32
 #define RING_SIZE 1024
 
 int gDpdkPortId = 0;
@@ -58,7 +58,7 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
     struct rte_eth_conf port_conf = port_conf_default;
     rte_eth_dev_configure(gDpdkPortId, num_rx_queues, num_tx_queues, &port_conf);
 
-    if (rte_eth_rx_queue_setup(gDpdkPortId, 0, 128, 
+    if (rte_eth_rx_queue_setup(gDpdkPortId, 0, 1024, 
         rte_eth_dev_socket_id(gDpdkPortId), NULL, mbuf_pool) < 0){
         rte_exit(EXIT_FAILURE, "Could not setup RX queue\n");
     }
@@ -189,10 +189,11 @@ static int ps_packet_process(void* arg){
                 // ICMP
                 if (ipv4_hdr->next_proto_id == IPPROTO_ICMP){
                     ps_icmp_process_pkt(mbuf_pool, pkts[i]);
+                    
                 }
             }
-            
             PS_PKTMBUF_FREE(pkts[i]);
+            
         }
 
         ps_tcp_out(mbuf_pool);
