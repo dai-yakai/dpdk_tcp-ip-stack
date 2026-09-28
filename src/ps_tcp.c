@@ -201,6 +201,7 @@ void ps_tcp_retransmit_timeout(void* arg){
     if (block->recvq_head == NULL)          return;
     if (block->status == PS_STATUS_CLOSED)  return;
     if (block->retransmit_count > PS_TCP_RETRANSMIT_MAX){
+
         block->status = PS_STATUS_CLOSED;
         return;
     }
@@ -752,6 +753,7 @@ static t_ps_tcp_fragment *ps_tcp_fragment_cut(t_ps_tcp_fragment *fragment, uint3
  * ack > tcb->snd_una: update snd_una/cwnd/snd_win
  */
 static void ps_tcp_handle_ack(t_ps_tcp_ctl_block* tcb, uint32_t ack, uint32_t wnd, uint8_t is_payload){
+    wnd = (uint32_t)wnd << tcb->peel_scale;
     tcb->snd_wnd = wnd;
 
     if (tcb->snd_wnd == 0){
@@ -1153,9 +1155,11 @@ static int ps_tcp_handle_status_syn_sent(t_ps_tcp_ctl_block* block, struct rte_t
     uint8_t mask = RTE_TCP_SYN_FLAG | RTE_TCP_ACK_FLAG;
     if ((tcp_hdr->tcp_flags & mask) == mask) {
         if (block->status == PS_STATUS_SYN_SENT){
+
+            block->peel_scale = ps_tcp_parse_window_scale(tcp_hdr);
             uint32_t ack = ntohl(tcp_hdr->recv_ack);
-            uint16_t wnd = ntohs(tcp_hdr->rx_win);
-            printf("wnd: %d\n", wnd);
+            uint16_t wnd = (uint32_t)ntohs(tcp_hdr->rx_win) << block->peel_scale;
+
             if (ack != block->snd_nxt){
                 // TODO
                 printf("[client]wrong ack in syn_sent\n");

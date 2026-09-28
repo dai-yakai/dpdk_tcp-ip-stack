@@ -142,6 +142,7 @@ typedef struct s_ps_tcp_ctl_block{
     uint32_t snd_wscale;
     uint32_t rcv_wscale;
     uint8_t wscale_negotiated;
+    uint32_t peel_scale;
 
     // retransmission queue
     t_ps_tcp_rtxq_node* recvq_head;
@@ -295,6 +296,56 @@ static int ps_tcp_parse_wscale(const struct rte_tcp_hdr *tcp_hdr,
         }
 
         pos += len;
+    }
+
+    return 0;
+}
+
+#define PS_TCP_OPT_EOL            0
+#define PS_TCP_OPT_NOP            1
+#define PS_TCP_OPT_WINDOW_SCALE   3
+#define PS_TCP_MAX_WINDOW_SCALE   14
+
+static uint8_t ps_tcp_parse_window_scale(const struct rte_tcp_hdr *tcp_hdr)
+{
+    uint8_t hdr_len = (tcp_hdr->data_off >> 4) * 4;
+
+    if (hdr_len < sizeof(struct rte_tcp_hdr)) {
+        return 0;
+    }
+
+    const uint8_t *opt = (const uint8_t *)(tcp_hdr + 1);
+    uint8_t opt_len = hdr_len - sizeof(struct rte_tcp_hdr);
+    uint8_t off = 0;
+
+    while (off < opt_len) {
+        uint8_t kind = opt[off];
+
+        if (kind == PS_TCP_OPT_EOL) {
+            break;
+        }
+
+        if (kind == PS_TCP_OPT_NOP) {
+            off++;
+            continue;
+        }
+
+        if (off + 1 >= opt_len) {
+            break;
+        }
+
+        uint8_t len = opt[off + 1];
+        if (len < 2 || off + len > opt_len) {
+            break;
+        }
+
+        if (kind == PS_TCP_OPT_WINDOW_SCALE && len == 3) {
+            return opt[off + 2] > PS_TCP_MAX_WINDOW_SCALE
+                ? PS_TCP_MAX_WINDOW_SCALE
+                : opt[off + 2];
+        }
+
+        off += len;
     }
 
     return 0;

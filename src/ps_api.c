@@ -546,7 +546,14 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
         length = len;
 
 
-        rte_ring_mp_enqueue(block->send_buffer, (void*)fragment);
+        int ret = rte_ring_mp_enqueue(block->send_buffer, (void*)fragment);
+        if (ret < 0){
+            rte_free(fragment->data);
+            rte_free(fragment);
+            errno = EAGAIN;
+
+            return -1;
+        }
         // TODO 
         // rte_ring_mp_enqueue < 0
     }
