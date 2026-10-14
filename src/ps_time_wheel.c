@@ -2,11 +2,19 @@
 
 #include <string.h>
 
+
+uint64_t g_cycles_per_tick;
+
+void ps_timer_clock_init(void){
+    g_cycles_per_tick = rte_get_timer_hz() / (1000 / PS_TIMER_TICK_MS);
+}
+
+
 uint64_t ps_timer_now_tick(void){
-    uint64_t hz = rte_get_timer_hz();
+    // uint64_t hz = rte_get_timer_hz();
     uint64_t cycles = rte_get_timer_cycles();
 
-    return cycles / (hz / (1000 / PS_TIMER_TICK_MS));
+    return cycles / g_cycles_per_tick;
 }
 
 uint64_t ps_timer_ms_to_tick(uint64_t ms){

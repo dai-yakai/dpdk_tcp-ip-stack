@@ -31,7 +31,8 @@ CC ?= cc
 PKGCONF ?= pkg-config --define-prefix
 PC_FILE := $(shell $(PKGCONF) --path libdpdk 2>/dev/null)
 
-CFLAGS += -O3 -g -fPIC -D_GNU_SOURCE
+# CFLAGS += -O3 -g -fPIC -D_GNU_SOURCE
+CFLAGS += -O3 -g -gdwarf-4 -fPIC -D_GNU_SOURCE
 CFLAGS += $(INCLUDES)
 CFLAGS += -Wno-unused-function
 CFLAGS += -march=native

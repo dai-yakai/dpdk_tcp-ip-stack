@@ -1557,129 +1557,348 @@ int ps_tcp_process(struct rte_mbuf* tcp_mbuf){
 }
 
 // tcp_block->send_buffer  --->   out_buffer
-int ps_tcp_out(struct rte_mempool* mbuf_pool){
-    t_ps_tcp_ctl_block* tcp_block;
-    t_ps_tcp_table* tcp_table_inst = ps_get_tcp_table_instance();
-    for (tcp_block = tcp_table_inst->tcp_block_link->head; tcp_block != NULL; tcp_block = tcp_block->next){
-        t_ps_tcp_fragment* fragment = NULL;
-        if (tcp_block->send_buffer == NULL) continue;
-        int nb_send = rte_ring_mc_dequeue(tcp_block->send_buffer, (void**)&fragment);
-        if (nb_send < 0)    continue;
+int ps_tcp_out(struct rte_mempool *mbuf_pool)
+{
+    t_ps_tcp_table *tcp_table_inst = ps_get_tcp_table_instance();
+    t_ps_inout_ringbuffer *ring = ps_get_inout_ringbuffer();
 
-        uint8_t* dstmac = ps_ip_get_mac(tcp_block->sip);
-    
-        if (dstmac == NULL){
-            struct rte_mbuf* arp_buf = ps_send_arp_broadcase(mbuf_pool, RTE_ARP_OP_REQUEST, gSrcMac, tcp_block->dip, tcp_block->sip);
-        
-            t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-            rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
+    for (t_ps_tcp_ctl_block *tcp_block = tcp_table_inst->tcp_block_link->head; tcp_block != NULL; tcp_block = tcp_block->next) {
+        if (tcp_block->send_buffer == NULL) {
+            continue;
+        }
 
-            rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
-        } else{
-            if (memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0){
-                // IMCOMPLETE arp entry
-                rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+        uint8_t* dstmac = tcp_block->mac_addr;
+        // uint8_t* dstmac = ps_ip_get_mac(tcp_block->sip);
+
+        if (dstmac == NULL) {
+            dstmac = ps_ip_get_mac(tcp_block->sip);
+            if (dstmac != NULL){
+                tcp_block->mac_addr = dstmac;
+                tcp_block->is_mac_addr_marked = 1;
             }else{
-                // sliding window and cc(slice fragment)
-                uint32_t seq_len = ps_tcp_fragment_seq_len(fragment);
-                if (seq_len > 0 && fragment->data_len > 0 && !fragment->is_persist_probe){
-                    // data pkt
+                struct rte_mbuf *arp_buf = ps_send_arp_broadcase(mbuf_pool, RTE_ARP_OP_REQUEST, gSrcMac, tcp_block->dip, tcp_block->sip);
+
+                if (arp_buf != NULL) {
+                    while (rte_ring_mp_enqueue(ring->out_ring, arp_buf) < 0) {
+                        rte_pause();
+                    }
+                }
+
+                continue;
+            }
+            
+        }
+
+        // if (memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0) {
+        //     continue;
+        // }
+
+        struct rte_mbuf *tx_pkts[PS_TCP_TX_BURST];
+        t_ps_tcp_fragment *sent_frags[PS_TCP_TX_BURST];
+        uint32_t sent_lens[PS_TCP_TX_BURST];
+
+        unsigned nb_tx = 0;
+
+        while (nb_tx < PS_TCP_TX_BURST) {
+            if (tcp_block->tx_pending == NULL) {
+                t_ps_tcp_fragment *new_fragment = NULL;
+
+                if (rte_ring_mc_dequeue(tcp_block->send_buffer,
+                                        (void **)&new_fragment) < 0) {
+                    break;
+                }
+
+                tcp_block->tx_pending = new_fragment;
+            }
+
+            t_ps_tcp_fragment *fragment = tcp_block->tx_pending;
+            t_ps_tcp_fragment *send_fragment = fragment;
+
+            uint32_t original_seq_len =
+                ps_tcp_fragment_seq_len(fragment);
+
+            if (original_seq_len > 0 &&
+                fragment->data_len > 0 &&
+                !fragment->is_persist_probe) {
+
+                uint32_t allowed = ps_tcp_send_allowed(tcp_block);
+
+                if (allowed == 0) {
+                    if (tcp_block->snd_wnd == 0 &&
+                        !tcp_block->persist_active) {
+                        tcp_block->persist_active = 1;
+                        tcp_block->persist_probe_count = 0;
+
+                        ps_timer_mod(&tcp_timer_wheel,
+                                     &tcp_block->persist_timer,
+                                     tcp_block->persist_rto_ms);
+                    }
+
+                    break;
+                }
+
+                uint32_t send_len = (uint32_t)fragment->data_len;
+
+                if (send_len > tcp_block->mss) {
+                    send_len = tcp_block->mss;
+                }
+
+                if (send_len > allowed) {
+                    send_len = allowed;
+                }
+
+                if (send_len < (uint32_t)fragment->data_len) {
+                    send_fragment =
+                        ps_tcp_fragment_cut(fragment, send_len);
+
+                    if (send_fragment == NULL) {
+                        break;
+                    }
+                }
+
+                send_fragment->sent_seq = tcp_block->snd_nxt;
+                send_fragment->recv_ack = tcp_block->rcv_nxt;
+                send_fragment->rx_win = tcp_block->rcv_wnd;
+
+            } else if (fragment->is_persist_probe) {
+                send_fragment->sent_seq = tcp_block->snd_una;
+
+            } else if (original_seq_len > 0) {
+                /* SYN / FIN */
+                if ((send_fragment->tcp_flags & RTE_TCP_SYN_FLAG) == 0) {
                     uint32_t allowed = ps_tcp_send_allowed(tcp_block);
 
-                    if (allowed == 0){
-                        // start persist timer
-                        if (!tcp_block->persist_active){
-                            tcp_block->persist_active = 1;
-                            tcp_block->persist_probe_count = 0;
-                            ps_timer_mod(&tcp_timer_wheel, &tcp_block->persist_timer, tcp_block->persist_rto_ms);
-                        }
-                        
-                        rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
-                        continue;
+                    if (original_seq_len > allowed) {
+                        break;
                     }
-
-                    uint32_t send_len = fragment->data_len;
-                    if (send_len > tcp_block->mss){
-                        send_len = tcp_block->mss;
-                    }
-                    if (send_len > allowed){
-                        send_len = allowed;
-                    }
-
-                    t_ps_tcp_fragment *send_fragment = fragment;
-                    if (send_len < (uint32_t)send_fragment->data_len){
-                        send_fragment = ps_tcp_fragment_cut(fragment, send_len);
-                        if (send_fragment == NULL){
-                            printf("send_fragment return NULL\n");
-                            rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
-                            continue;
-                        }
-
-                        rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
-                        fragment = send_fragment;
-                    }
-                    fragment->sent_seq = tcp_block->snd_nxt;
-                    fragment->recv_ack = tcp_block->rcv_nxt;
-                    fragment->rx_win = tcp_block->rcv_wnd;
-                } else if (fragment->is_persist_probe){
-                    // persist probe
-                    fragment->sent_seq = tcp_block->snd_nxt;
-                } else if (seq_len > 0){
-                    // syn/fin pkt
-                    if ((fragment->tcp_flags & RTE_TCP_SYN_FLAG) == 0) {
-                        uint32_t allowed = ps_tcp_send_allowed(tcp_block);
-                        if (seq_len > allowed) {
-                            rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
-                            continue;
-                        }
-                    }
-
-                    fragment->sent_seq = tcp_block->snd_nxt;
-                } else {
-                    // ack pkt
-                    fragment->sent_seq = tcp_block->snd_nxt;
                 }
 
-                // send sliced fragment 
-                struct rte_mbuf* tcp_buf = ps_send_tcp(mbuf_pool, 
-                tcp_block->dip, gSrcMac, tcp_block->sip, dstmac, fragment);
-        
-                t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-                int ret = rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&tcp_buf, 1, NULL);
-                if (ret > 0) {
-                    if (seq_len > 0){
-                        seq_len = ps_tcp_fragment_seq_len(fragment);
-                        // printf("fragment data: %s\n", fragment->data);
-                        if (fragment->is_persist_probe){
-                            ps_tcp_fragment_free(fragment);
-                            continue;
-                        }
-                        if (seq_len > 0) {
-                            uint32_t seq = fragment->sent_seq;
-                            uint32_t end_seq = seq + seq_len;
+                send_fragment->sent_seq = tcp_block->snd_nxt;
 
-                            ps_tcp_push_rtxq(tcp_block, fragment, seq, end_seq);
+            } else {
+                /* 纯 ACK */
+                send_fragment->sent_seq = tcp_block->snd_nxt;
+            }
 
-                            tcp_block->snd_nxt = end_seq;
-                        
-                            if (tcp_block->recvq_head != NULL && tcp_block->recvq_head->seq == seq) {
-                                tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
-                                ps_timer_mod(&tcp_timer_wheel, &tcp_block->retransmit_timer, tcp_block->rto_ms);
-                                // printf("retransmit, %s, %d\n", tcp_block->recvq_head->frag->data, tcp_block->rto_ms);
-                            }
-                        }
-                    }
-                } else {
-                    rte_pktmbuf_free(tcp_buf);
+            struct rte_mbuf *tcp_buf =
+                ps_send_tcp(mbuf_pool,
+                            tcp_block->dip,
+                            gSrcMac,
+                            tcp_block->sip,
+                            dstmac,
+                            send_fragment);
+
+            if (tcp_buf == NULL) {
+                break;
+            }
+
+            uint32_t send_seq_len =
+                ps_tcp_fragment_seq_len(send_fragment);
+
+            if (send_fragment == tcp_block->tx_pending) {
+                tcp_block->tx_pending = NULL;
+            }
+
+            if (!send_fragment->is_persist_probe &&
+                send_seq_len > 0) {
+                tcp_block->snd_nxt += send_seq_len;
+            }
+
+            tx_pkts[nb_tx] = tcp_buf;
+            sent_frags[nb_tx] = send_fragment;
+            sent_lens[nb_tx] = send_seq_len;
+            nb_tx++;
+        }
+
+        if (nb_tx == 0) {
+            continue;
+        }
+
+        unsigned queued = 0;
+
+        while (queued < nb_tx) {
+            unsigned n =
+                rte_ring_mp_enqueue_burst(ring->out_ring,
+                                          (void **)&tx_pkts[queued],
+                                          nb_tx - queued,
+                                          NULL);
+
+            queued += n;
+
+            if (n == 0) {
+                rte_pause();
+            }
+        }
+
+        for (unsigned i = 0; i < nb_tx; i++) {
+            t_ps_tcp_fragment *sent_fragment = sent_frags[i];
+            uint32_t send_seq_len = sent_lens[i];
+
+            if (sent_fragment->is_persist_probe) {
+                ps_tcp_fragment_free(sent_fragment);
+                continue;
+            }
+
+            if (send_seq_len > 0) {
+                uint32_t seq = sent_fragment->sent_seq;
+                uint32_t end_seq = seq + send_seq_len;
+
+                ps_tcp_push_rtxq(tcp_block,
+                                 sent_fragment,
+                                 seq,
+                                 end_seq);
+
+                if (tcp_block->recvq_head != NULL &&
+                    tcp_block->recvq_head->seq == seq) {
+                    tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
+
+                    ps_timer_mod(&tcp_timer_wheel,
+                                 &tcp_block->retransmit_timer,
+                                 tcp_block->rto_ms);
                 }
+            }
 
-                if (fragment->data != NULL){
-                    rte_free(fragment->data);
-                }
-                rte_free(fragment);
-            }  
+            ps_tcp_fragment_free(sent_fragment);
         }
     }
 
     return 0;
 }
+
+
+// int ps_tcp_out(struct rte_mempool* mbuf_pool){
+//     t_ps_tcp_ctl_block* tcp_block;
+//     t_ps_tcp_table* tcp_table_inst = ps_get_tcp_table_instance();
+//     for (tcp_block = tcp_table_inst->tcp_block_link->head; tcp_block != NULL; tcp_block = tcp_block->next){
+//         t_ps_tcp_fragment* fragment = NULL;
+//         if (tcp_block->send_buffer == NULL) continue;
+//         if (tcp_block->tx_pending == NULL){
+//             int nb_send = rte_ring_mc_dequeue(tcp_block->send_buffer, (void**)&fragment);
+//             if (nb_send < 0)    continue;
+//         }else{
+//             fragment = tcp_block->tx_pending;
+//             tcp_block->tx_pending = NULL;
+//         }
+        
+
+//         uint8_t* dstmac = ps_ip_get_mac(tcp_block->sip);
+    
+//         if (dstmac == NULL){
+//             struct rte_mbuf* arp_buf = ps_send_arp_broadcase(mbuf_pool, RTE_ARP_OP_REQUEST, gSrcMac, tcp_block->dip, tcp_block->sip);
+        
+//             t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+//             rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&arp_buf, 1, NULL);
+
+//             rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//         } else{
+//             if (memcmp(dstmac, broadcast_mac, RTE_ETHER_ADDR_LEN) == 0){
+//                 // IMCOMPLETE arp entry
+//                 rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//             }else{
+//                 // sliding window and cc(slice fragment)
+//                 uint32_t seq_len = ps_tcp_fragment_seq_len(fragment);
+//                 if (seq_len > 0 && fragment->data_len > 0 && !fragment->is_persist_probe){
+//                     // data pkt
+//                     uint32_t allowed = ps_tcp_send_allowed(tcp_block);
+
+//                     if (allowed == 0){
+//                         // start persist timer
+//                         if (!tcp_block->persist_active){
+//                             tcp_block->persist_active = 1;
+//                             tcp_block->persist_probe_count = 0;
+//                             ps_timer_mod(&tcp_timer_wheel, &tcp_block->persist_timer, tcp_block->persist_rto_ms);
+//                         }
+                        
+//                         rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//                         continue;
+//                     }
+
+//                     uint32_t send_len = fragment->data_len;
+//                     if (send_len > tcp_block->mss){
+//                         send_len = tcp_block->mss;
+//                     }
+//                     if (send_len > allowed){
+//                         send_len = allowed;
+//                     }
+
+//                     t_ps_tcp_fragment *send_fragment = fragment;
+//                     if (send_len < (uint32_t)send_fragment->data_len){
+//                         send_fragment = ps_tcp_fragment_cut(fragment, send_len);
+//                         if (send_fragment == NULL){
+//                             printf("send_fragment return NULL\n");
+//                             rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//                             continue;
+//                         }
+
+//                         int ret = rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//                         if (ret < 0){
+//                             tcp_block->tx_pending = fragment;
+//                         }
+//                         fragment = send_fragment;
+//                     }
+//                     fragment->sent_seq = tcp_block->snd_nxt;
+//                     fragment->recv_ack = tcp_block->rcv_nxt;
+//                     fragment->rx_win = tcp_block->rcv_wnd;
+//                 } else if (fragment->is_persist_probe){
+//                     // persist probe
+//                     fragment->sent_seq = tcp_block->snd_nxt;
+//                 } else if (seq_len > 0){
+//                     // syn/fin pkt
+//                     if ((fragment->tcp_flags & RTE_TCP_SYN_FLAG) == 0) {
+//                         uint32_t allowed = ps_tcp_send_allowed(tcp_block);
+//                         if (seq_len > allowed) {
+//                             rte_ring_mp_enqueue(tcp_block->send_buffer, fragment);
+//                             continue;
+//                         }
+//                     }
+
+//                     fragment->sent_seq = tcp_block->snd_nxt;
+//                 } else {
+//                     // ack pkt
+//                     fragment->sent_seq = tcp_block->snd_nxt;
+//                 }
+
+//                 // send sliced fragment 
+//                 struct rte_mbuf* tcp_buf = ps_send_tcp(mbuf_pool, 
+//                 tcp_block->dip, gSrcMac, tcp_block->sip, dstmac, fragment);
+        
+//                 t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
+//                 int ret = rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&tcp_buf, 1, NULL);
+//                 if (ret > 0) {
+//                     if (seq_len > 0){
+//                         seq_len = ps_tcp_fragment_seq_len(fragment);
+//                         // printf("fragment data: %s\n", fragment->data);
+//                         if (fragment->is_persist_probe){
+//                             ps_tcp_fragment_free(fragment);
+//                             continue;
+//                         }
+//                         if (seq_len > 0) {
+//                             uint32_t seq = fragment->sent_seq;
+//                             uint32_t end_seq = seq + seq_len;
+
+//                             ps_tcp_push_rtxq(tcp_block, fragment, seq, end_seq);
+
+//                             tcp_block->snd_nxt = end_seq;
+                        
+//                             if (tcp_block->recvq_head != NULL && tcp_block->recvq_head->seq == seq) {
+//                                 tcp_block->rto_ms = PS_TCP_RTO_INIT_MS;
+//                                 ps_timer_mod(&tcp_timer_wheel, &tcp_block->retransmit_timer, tcp_block->rto_ms);
+//                                 // printf("retransmit, %s, %d\n", tcp_block->recvq_head->frag->data, tcp_block->rto_ms);
+//                             }
+//                         }
+//                     }
+//                 } else {
+//                     rte_pktmbuf_free(tcp_buf);
+//                 }
+
+//                 if (fragment->data != NULL){
+//                     rte_free(fragment->data);
+//                 }
+//                 rte_free(fragment);
+//             }  
+//         }
+//     }
+
+//     return 0;
+// }
+

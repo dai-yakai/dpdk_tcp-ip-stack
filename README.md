@@ -23,7 +23,12 @@ make -f Makefile.lib
 
 # Test result
 ## redis
--P 16
+```
+# test command
+./redis-benchmark -h 192.168.137.224 -p 6379 -n 1000000 -c 1 -P 1 SET DAI1 1
+```
+
+
 linux kernal 366300.38
 DPDK 83682.01      
 
@@ -67,13 +72,13 @@ protected-mode no
 daemonize no
 save ""
 appendonly no
-io-threads 1
+io-threads 2
 ```
 2. Starting commands
 ```shell
-LD_PRELOAD=$PWD/build/libustack.so /home/d/redis-8.10.1/src/redis-server /tmp/redis-ustack.conf
+LD_PRELOAD=$PWD/build/libustack.so /home/d/redis-8.10.1/src/redis-server $PWD/app/config/redis_config.conf
 
-./redis-benchmark -h 192.168.137.225 -p 6379 -n 100000 -c 10 -P 16 ping
+./redis-benchmark -h 192.168.137.225 -p 6379 -n 100000 -c 10 -P 16 SET DAI1 1
 ```
 ![result](/assets/redis_start.png)
 ![result](/assets/redis_result.png)

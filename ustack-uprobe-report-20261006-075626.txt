@@ -1,0 +1,21 @@
+ustack uprobe function-latency report
+time: 2026-10-06 07:56:26
+pid: 3178
+window per function: 10s
+ustack: /home/d/dpdk/patronus-stack/build/libustack.so
+rte_eal: /home/dpdk-stable-19.08.2/x86_64-native-linux-gcc/lib/librte_eal.so.11.1
+
+function                                calls        total(ms)        avg(us)        max(us)
+------------------------------ -------------- ---------------- -------------- --------------
+ps_send                        NO_CALLS_IN_WINDOW
+ps_tcp_fragment_cut            NO_CALLS_IN_WINDOW
+t_ps_tcp_copy_fragment         SKIPPED: symbol not found
+ps_send_tcp                            208580         1489.955          7.143        825.477
+rte_malloc                            1142835         7386.348          6.463       5222.876
+rte_free                               943982         6378.761          6.757       2510.713
+
+Notes:
+1. total(ms) is summed entry-to-return elapsed time across all threads.
+2. avg(us) = total time / completed calls.
+3. Uprobe adds overhead; run one function at a time internally as this script does.
+4. Compare function costs; do not treat total(ms)/window as exact CPU percentage.

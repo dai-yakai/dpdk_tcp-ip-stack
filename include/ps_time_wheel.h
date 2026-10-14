@@ -54,7 +54,7 @@ void ps_timer_manage(t_ps_timer_wheel *wheel);
 
 uint64_t ps_timer_now_tick(void);
 uint64_t ps_timer_ms_to_tick(uint64_t ms);
-
+void ps_timer_clock_init(void);
 
 
 #endif

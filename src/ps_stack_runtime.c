@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <rte_malloc.h>
 #include <rte_kni.h>
+#include <rte_ethdev.h>
+#include <rte_version.h>
 
 #include "ps_arp.h"
 #include "ps_icmp.h"
@@ -17,7 +19,9 @@
 #include "ps_config.h"
 
 #define NUM_MBUFS (16384 - 1)
-#define BURST_SIZE 32
+#define BURST_SIZE 64
+#define BURST_TX_SIZE 64
+#define BURST_RX_SIZE 16
 #define RING_SIZE 1024
 
 int gDpdkPortId = 0;
@@ -45,6 +49,10 @@ static const struct rte_eth_conf port_conf_default = {
 };
 
 static void ps_init_port(struct rte_mempool* mbuf_pool){
+    printf("RUN IN PDKD!\n");
+
+    ps_timer_clock_init();
+
     uint16_t nb_ports = rte_eth_dev_count_avail();
     if (nb_ports == 0){
         rte_exit(EXIT_FAILURE, "Error: No available Ethernet ports\n");
@@ -53,12 +61,39 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
     struct rte_eth_dev_info dev_info;
     rte_eth_dev_info_get(gDpdkPortId, &dev_info);
 
-    const int num_rx_queues = 1;
+    uint64_t wanted_rss =
+        ETH_RSS_IPV4 |
+        ETH_RSS_NONFRAG_IPV4_TCP |
+        ETH_RSS_IPV6 |
+        ETH_RSS_NONFRAG_IPV6_TCP;
+
+    uint64_t rss_hf = wanted_rss & dev_info.flow_type_rss_offloads;
+
+    if (!(rss_hf & ETH_RSS_NONFRAG_IPV4_TCP)) {
+        rte_exit(EXIT_FAILURE, "IPv4 TCP RSS is not supported\n");
+    }
+
+    const int num_rx_queues = 2;
     const int num_tx_queues = 1;
     struct rte_eth_conf port_conf = port_conf_default;
-    rte_eth_dev_configure(gDpdkPortId, num_rx_queues, num_tx_queues, &port_conf);
+
+    port_conf.rxmode.mq_mode = ETH_MQ_RX_RSS;
+    port_conf.rx_adv_conf.rss_conf.rss_hf = rss_hf;
+
+    int ret = rte_eth_dev_configure(gDpdkPortId, num_rx_queues, num_tx_queues, &port_conf);
+    if (ret != 0){
+        printf("set rx queue error\n");
+    }
+    printf("DPDK=%s configure_ret=%d rxq=%d rss_hf=0x%llx\n",
+       rte_version(), ret, num_rx_queues,
+       (unsigned long long)port_conf.rx_adv_conf.rss_conf.rss_hf);
+
 
     if (rte_eth_rx_queue_setup(gDpdkPortId, 0, 1024, 
+        rte_eth_dev_socket_id(gDpdkPortId), NULL, mbuf_pool) < 0){
+        rte_exit(EXIT_FAILURE, "Could not setup RX queue\n");
+    }
+    if (rte_eth_rx_queue_setup(gDpdkPortId, 1, 1024, 
         rte_eth_dev_socket_id(gDpdkPortId), NULL, mbuf_pool) < 0){
         rte_exit(EXIT_FAILURE, "Could not setup RX queue\n");
     }
@@ -130,18 +165,26 @@ static int ps_rx_tx_process(void* arg){
     t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
     while(1){
         // rx
-        struct rte_mbuf* rx_pkts[BURST_SIZE];
-        unsigned num_recv = rte_eth_rx_burst(gDpdkPortId, 0, rx_pkts, BURST_SIZE);
-        
-        if (num_recv > BURST_SIZE){
-            rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
-        }else if (num_recv > 0){
-            rte_ring_sp_enqueue_burst(ring->in_ring, (void**)rx_pkts, num_recv, NULL);
+        struct rte_mbuf* rx_pkts[BURST_RX_SIZE];
+        for (int i = 0; i < 2; i++){
+            unsigned num_recv = rte_eth_rx_burst(gDpdkPortId, i, rx_pkts, BURST_RX_SIZE);
+            
+            if (num_recv > BURST_RX_SIZE){
+                rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
+            }else if (num_recv > 0){
+                printf("queue=%d n=%u rss_valid=%d hash=%08x\n",
+                    i, num_recv,
+                    !!(rx_pkts[0]->ol_flags & PKT_RX_RSS_HASH),
+                    rx_pkts[0]->hash.rss);
+                int ret = rte_ring_sp_enqueue_burst(ring->in_ring, (void**)rx_pkts, num_recv, NULL);
+                // printf("num_recv:%d, ret:%d\n", num_recv, ret);
+            }
         }
+        
 
         // tx
-        struct rte_mbuf* tx_pkts[BURST_SIZE];
-        unsigned num_tx = rte_ring_sc_dequeue_burst(ring->out_ring, (void**)tx_pkts, BURST_SIZE, NULL);
+        struct rte_mbuf* tx_pkts[BURST_TX_SIZE];
+        unsigned num_tx = rte_ring_sc_dequeue_burst(ring->out_ring, (void**)tx_pkts, BURST_TX_SIZE, NULL);
         if (num_tx > 0){
             unsigned sent = rte_eth_tx_burst(gDpdkPortId, 0, tx_pkts, num_tx);
 

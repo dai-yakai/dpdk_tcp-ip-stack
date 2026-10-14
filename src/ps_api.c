@@ -497,9 +497,9 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
         return -1;
     }
 
-    if (len > block->mss) {
-        len = block->mss;
-    }
+    // if (len > block->mss) {
+    //     len = block->mss;
+    // }
 
     ssize_t length = 0;
     
@@ -537,7 +537,7 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
 
             return -1;
         }
-        memset(fragment->data, 0, len+1);
+        // memset(fragment->data, 0, len+1);
 
         rte_memcpy(fragment->data, buf, len);
         fragment->data[len] = '\0';

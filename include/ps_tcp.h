@@ -38,6 +38,8 @@
 #define PS_TCP_SEND_BUFFER_NAME_LEN     32
 #define PS_TCP_MSS 1460
 
+#define PS_TCP_TX_BURST 32
+
 // CC
 #define PS_TCP_DUP_ACK_THRESH   3
 #define PS_TCP_MSS              1460
@@ -161,6 +163,8 @@ typedef struct s_ps_tcp_ctl_block{
     t_ps_buffer* ps_send_buffer;
     t_ps_buffer* ps_recv_buffer;
 
+    t_ps_tcp_fragment* tx_pending;
+
     PS_TCP_STATUS status;
 
     struct s_ps_tcp_ctl_block* next;
@@ -200,6 +204,10 @@ typedef struct s_ps_tcp_ctl_block{
     t_ps_timer_node delayed_ack_timer;
     uint16_t delayed_ack_count;
     uint8_t delayed_ack_pending;
+
+    // mac addr
+    uint8_t* mac_addr;
+    uint8_t is_mac_addr_marked;
     
 } t_ps_tcp_ctl_block;
 
