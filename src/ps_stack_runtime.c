@@ -21,8 +21,8 @@
 #define NUM_MBUFS (16384 - 1)
 #define BURST_SIZE 64
 #define BURST_TX_SIZE 64
-#define BURST_RX_SIZE 16
-#define RING_SIZE 1024
+#define BURST_RX_SIZE 64
+#define RING_SIZE 2048
 
 int gDpdkPortId = 0;
 const char* gDPDKListenIp_uint32 = "192.168.137.225";
@@ -112,6 +112,10 @@ static void ps_init_port(struct rte_mempool* mbuf_pool){
     rte_eth_promiscuous_enable(gDpdkPortId);
 }
 
+#include "ps_udp.h"
+struct rte_mempool *udp_offload_pool = NULL;
+struct rte_mempool *udp_data_pool = NULL;
+
 static struct rte_mempool* ps_init_dpdk_env(void){
     const char *env = getenv("USTACK_EAL_ARGS");
     int argc = 0;
@@ -128,6 +132,27 @@ static struct rte_mempool* ps_init_dpdk_env(void){
     if (mbuf_pool == NULL){
         rte_exit(EXIT_FAILURE, "Error with mbuf pool creation\n");
     }
+
+    udp_offload_pool = rte_mempool_create(
+        "udp_offload_pool",
+        65536,
+        sizeof(t_ps_offload),
+        256,
+        0,
+        NULL, NULL, NULL, NULL,
+        rte_socket_id(),
+        0
+    );
+    udp_data_pool = rte_mempool_create(
+        "udp_data_pool",
+        65536,
+        2048,
+        256,
+        0,
+        NULL, NULL, NULL, NULL,
+        rte_socket_id(),
+        0
+    );
 
     rte_eth_macaddr_get(gDpdkPortId, (struct rte_ether_addr*)gSrcMac);
     ps_init_port(mbuf_pool);
@@ -172,11 +197,14 @@ static int ps_rx_tx_process(void* arg){
             if (num_recv > BURST_RX_SIZE){
                 rte_exit(EXIT_FAILURE, "Error: Received more packets than burst size\n");
             }else if (num_recv > 0){
-                printf("queue=%d n=%u rss_valid=%d hash=%08x\n",
-                    i, num_recv,
-                    !!(rx_pkts[0]->ol_flags & PKT_RX_RSS_HASH),
-                    rx_pkts[0]->hash.rss);
+                // printf("queue=%d n=%u rss_valid=%d hash=%08x\n",
+                //     i, num_recv,
+                //     !!(rx_pkts[0]->ol_flags & PKT_RX_RSS_HASH),
+                //     rx_pkts[0]->hash.rss);
                 int ret = rte_ring_sp_enqueue_burst(ring->in_ring, (void**)rx_pkts, num_recv, NULL);
+                if (ret < num_recv){
+                    printf("error in ps_rx_tx_process\n");
+                }
                 // printf("num_recv:%d, ret:%d\n", num_recv, ret);
             }
         }
@@ -232,10 +260,11 @@ static int ps_packet_process(void* arg){
                 // ICMP
                 if (ipv4_hdr->next_proto_id == IPPROTO_ICMP){
                     ps_icmp_process_pkt(mbuf_pool, pkts[i]);
-                    
-                }
+                }   
+
+                PS_PKTMBUF_FREE(pkts[i]);
+                
             }
-            PS_PKTMBUF_FREE(pkts[i]);
             
         }
 

@@ -2,6 +2,8 @@
 #include "ps_api.h"
 #include "ps_preload.h"
 
+extern t_ps_local_host_link *lhost;
+
 static int ps_epoll_remove_fd_locked(struct eventpoll *ep, int inner_fd)
 {
     struct epitem tmp;
@@ -111,28 +113,50 @@ int epoll_event_cb(struct eventpoll *ep, int sockid, uint32_t event){
         return 0;
     }
 
+	// pthread_spin_lock(&ep->lock);
+	// epi->revents |= ready;
+
+	// if (epi->rdy) {
+	// 	// epi->event.events |= event;
+	// 	pthread_spin_unlock(&ep->lock);
+	// 	pthread_mutex_unlock(&ep->mtx);
+		
+	// 	uint64_t one = 1;
+	// 	libc_write(ep->wake_fd, &one, sizeof(one));
+	// 	return 1;
+	// } 
+	
+	// epi->rdy = 1;
+	// LIST_INSERT_HEAD(&ep->rdlist, epi, rdlink);
+	// ep->rdnum ++;
+	// pthread_spin_unlock(&ep->lock);
+
+	// pthread_mutex_unlock(&ep->mtx);
+
+	// uint64_t one = 1;
+	// libc_write(ep->wake_fd, &one, sizeof(one));
+
+
+	int notify = 0;
+
 	pthread_spin_lock(&ep->lock);
+
 	epi->revents |= ready;
 
-	if (epi->rdy) {
-		// epi->event.events |= event;
-		pthread_spin_unlock(&ep->lock);
-		pthread_mutex_unlock(&ep->mtx);
-		
-		uint64_t one = 1;
-		libc_write(ep->wake_fd, &one, sizeof(one));
-		return 1;
-	} 
-	
-	epi->rdy = 1;
-	LIST_INSERT_HEAD(&ep->rdlist, epi, rdlink);
-	ep->rdnum ++;
-	pthread_spin_unlock(&ep->lock);
+	if (!epi->rdy) {
+		epi->rdy = 1;
+		LIST_INSERT_HEAD(&ep->rdlist, epi, rdlink);
+		ep->rdnum++;
+		notify = 1;
+	}
 
+	pthread_spin_unlock(&ep->lock);
 	pthread_mutex_unlock(&ep->mtx);
 
-	uint64_t one = 1;
-	libc_write(ep->wake_fd, &one, sizeof(one));
+	if (notify) {
+		uint64_t one = 1;
+		libc_write(ep->wake_fd, &one, sizeof(one));
+	}
 
 	return 0;
 }
@@ -373,6 +397,7 @@ static int ps_epoll_wait_ustack(struct eventpoll *ep, struct epoll_event* events
 	return cnt;
 }
 
+
 int ps_epoll_wait(int epfd, struct epoll_event *events,
     int maxevents, int timeout){
 
@@ -390,26 +415,120 @@ int ps_epoll_wait(int epfd, struct epoll_event *events,
 	struct epoll_event real_events[64];
     int real_max = maxevents < 64 ? maxevents : 64;
 
-	int n = libc_epoll_wait(ep->real_epoll_fd, real_events, real_max, timeout);
-	if (n <= 0) {
-        return n;
+    int remaining = timeout;
+    int64_t deadline_ns = 0;
+    if (timeout > 0) {
+        struct timespec now;
+        if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+            return -1;
+        }
+        deadline_ns = (int64_t)now.tv_sec * 1000000000LL + now.tv_nsec
+                    + (int64_t)timeout * 1000000LL;
     }
 
-	cnt = 0;
-	for (int i = 0; i < n && cnt < maxevents; i++) {
-        if (real_events[i].data.fd == ep->wake_fd) {
-            uint64_t val;
-            while (libc_read(ep->wake_fd, &val, sizeof(val)) > 0) {
-            }
+    for (;;) {
+        int n = libc_epoll_wait(ep->real_epoll_fd, real_events,
+                               real_max, remaining);
+        if (n < 0) {
+            return n;
+        }
 
+        cnt = 0;
+        for (int i = 0; i < n; i++) {
+            if (real_events[i].data.fd == ep->wake_fd) {
+                uint64_t val;
+                while (libc_read(ep->wake_fd, &val, sizeof(val)) > 0) {
+                }
+            } else {
+                /* Preserve native events before filling from the ready list. */
+                events[cnt++] = real_events[i];
+            }
+        }
+
+        if (cnt < maxevents) {
             cnt += ps_epoll_wait_ustack(ep, &events[cnt], maxevents - cnt);
-        } else {
-            events[cnt++] = real_events[i];
+        }
+        if (cnt > 0 || timeout == 0) {
+            return cnt;
+        }
+
+        /* An internal wakeup is not an application event or a timeout. */
+        if (timeout > 0) {
+            struct timespec now;
+            if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+                return -1;
+            }
+            int64_t left_ns = deadline_ns
+                            - ((int64_t)now.tv_sec * 1000000000LL + now.tv_nsec);
+            if (left_ns <= 0) {
+                return 0;
+            }
+            /* Round up so a fractional millisecond cannot expire early. */
+            remaining = (int)((left_ns + 999999LL) / 1000000LL);
         }
     }
-
-	return cnt;
 }
+
+
+// int ps_epoll_wait(int epfd, struct epoll_event *events,
+//     int maxevents, int timeout){
+
+// 	struct eventpoll* ep = ps_search_eventpoll_by_epfd(epfd);
+// 	if (!ep || !events || maxevents <= 0) {
+// 		rte_errno = -EINVAL;
+// 		return -1;
+// 	}
+
+// 	int cnt = ps_epoll_wait_ustack(ep, events, maxevents);
+    
+// 		// for debug
+// 	for (t_ps_local_host *h = lhost ? lhost->head : NULL; h; h = h->next) {
+// 		if (h->protocal != IPPROTO_UDP || !h->recv_buffer) continue;
+
+// 		struct epitem key = {0};
+// 		key.sockfd = h->fd;
+
+// 		pthread_mutex_lock(&ep->mtx);
+// 		struct epitem *item = RB_FIND(_epoll_rb_socket, &ep->rbr, &key);
+// 		int watched = item && (item->event.events & EPOLLIN);
+// 		pthread_mutex_unlock(&ep->mtx);
+
+// 		unsigned queued = rte_ring_count(h->recv_buffer);
+// 		if (watched && queued > 0)
+// 			// fprintf(stderr, "[UDP_QUEUED_NO_READY] fd=%d queued=%u timeout=%d\n",
+// 					// h->fd, queued, timeout);
+// 		if (queued > 0){
+// 			// printf("queue length:%d\n", queued);
+// 		}
+// 	}
+	
+// 	if (cnt > 0) {
+//         return cnt;
+//     }
+
+// 	struct epoll_event real_events[64];
+//     int real_max = maxevents < 64 ? maxevents : 64;
+
+// 	int n = libc_epoll_wait(ep->real_epoll_fd, real_events, real_max, timeout);
+// 	if (n <= 0) {
+//         return n;
+//     }
+
+// 	cnt = 0;
+// 	for (int i = 0; i < n && cnt < maxevents; i++) {
+//         if (real_events[i].data.fd == ep->wake_fd) {
+//             uint64_t val;
+//             while (libc_read(ep->wake_fd, &val, sizeof(val)) > 0) {
+//             }
+
+//             cnt += ps_epoll_wait_ustack(ep, &events[cnt], maxevents - cnt);
+//         } else {
+//             events[cnt++] = real_events[i];
+//         }
+//     }
+
+// 	return cnt;
+// }
 
 
 

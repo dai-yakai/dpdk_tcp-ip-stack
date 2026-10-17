@@ -22,6 +22,12 @@ make -f Makefile.lib
 ```
 
 # Test result
+## 结果汇总
+|    QPS    |  内核   |          DPDK           |
+| :-------: | :-----: | :---------------------: |
+| redis SET | 5985.87 |  5522.73（+**8.39%**）  |
+|   Nginx   | 8293.73 | 10043.53（+**21.10%**） |
+|   QUIC    |   135   |   383（+**183.7%**）    |
 ## redis
 ```
 # test command
@@ -58,6 +64,8 @@ python3 /home/aioquic/examples/http3_server.py \
   --port 4433
 # UDP client
 python3 examples/http3_client.py  --insecure https://192.168.137.225:4433/index.html
+
+./zrk --http3 -k -c10 -d30s --closed --latency --plain   https://192.168.137.225:4433/index.html
 ```
 ![result](/assets/Quic_server.png)
 ![result](/assets/Quic_client.png)
@@ -78,7 +86,7 @@ io-threads 2
 ```shell
 LD_PRELOAD=$PWD/build/libustack.so /home/d/redis-8.10.1/src/redis-server $PWD/app/config/redis_config.conf
 
-./redis-benchmark -h 192.168.137.225 -p 6379 -n 100000 -c 10 -P 16 SET DAI1 1
+./redis-benchmark -h 192.168.137.225 -p 6379 -n 100000 -c 10 -P 1 SET DAI1 1
 ```
 ![result](/assets/redis_start.png)
 ![result](/assets/redis_result.png)
@@ -113,9 +121,12 @@ http {
 ```
 2. Starting commands
 ```shell
-LD_PRELOAD=$PWD/build/libustack.so /home/d/nginx-debug/sbin/nginx -c /tmp/nginx-ustack.conf
+LD_PRELOAD=$PWD/build/libustack.so /home/d/nginx-debug/sbin/nginx -c $PWD/app/config/nginx_config.conf
 
 curl -v http://192.168.137.225:6379/
+
+./wrk -t2 -c100 -d30s --latency http://192.168.137.225:6379/
+
 ```
 ![result](/assets/nginx_start.png)
 ![result](/assets/nginx_result.png)

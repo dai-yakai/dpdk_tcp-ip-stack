@@ -13,7 +13,7 @@
 #define PS_TCP_KEEPALIVE_IDLE_MS 60000          // 10s
 
 // retransmit timer
-#define PS_TCP_RTO_INIT_MS 1000         // 1s
+#define PS_TCP_RTO_INIT_MS 500         // 1s
 #define PS_TCP_RTO_MAX_MS           60000
 #define PS_TCP_RETRANSMIT_MAX       5
 

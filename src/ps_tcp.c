@@ -229,7 +229,7 @@ void ps_tcp_time_wait_timeout(void* arg){
 
     ps_tcp_destroy_block(block);
 
-    printf("time wait cb success\n");
+    // printf("time wait cb success\n");
 }
 
 // delay ack timer

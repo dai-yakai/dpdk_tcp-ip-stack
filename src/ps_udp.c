@@ -68,6 +68,9 @@ struct rte_mbuf* ps_send_udp(struct rte_mempool* mbuf_pool, unsigned char* data,
     return mbuf;
 }
 
+extern struct rte_mempool* udp_offload_pool;
+extern struct rte_mempool* udp_data_pool;
+
 int ps_udp_process(void* arg){
     struct rte_mbuf* udp_mbuf = (struct rte_mbuf*)arg;
 
@@ -77,20 +80,26 @@ int ps_udp_process(void* arg){
         (struct rte_udp_hdr*)((unsigned char*)ipv4_hdr + sizeof(struct rte_ipv4_hdr));
     
     // process DNS
-    if (ntohs(udp_hdr->dst_port) == 53)    ps_dns_process(udp_mbuf);
+    // if (ntohs(udp_hdr->dst_port) == 53)    ps_dns_process(udp_mbuf);
 
     t_ps_local_host* local_host = ps_get_hostinfo_from_ip_port(ipv4_hdr->dst_addr, udp_hdr->dst_port, ipv4_hdr->next_proto_id);
     if(local_host == NULL){
         if (ntohs(udp_hdr->dst_port) == 4433){
-            printf("local_host == NULL\n");
+            // printf("local_host == NULL\n");
         }
         PS_PKTMBUF_FREE(udp_mbuf);
         return -1;
     }
 
-    struct s_ps_udp_offload* offload = rte_malloc("offload", sizeof(t_ps_offload), 0);
-    if (offload == NULL){
-        PS_PKTMBUF_FREE(udp_mbuf);
+    // struct s_ps_udp_offload* offload = rte_malloc("offload", sizeof(t_ps_offload), 0);
+    // if (offload == NULL){
+    //     PS_PKTMBUF_FREE(udp_mbuf);
+    //     return -1;
+    // }
+    t_ps_offload* offload = NULL;
+
+    if (rte_mempool_get(udp_offload_pool, (void **)&offload) < 0) {
+        printf("ps_udp_process mempool malloc offlad error\n");
         return -1;
     }
 
@@ -102,10 +111,17 @@ int ps_udp_process(void* arg){
     offload->protocal = IPPROTO_UDP;
     offload->total_len = ntohs(udp_hdr->dgram_len);
 
-    offload->data = rte_malloc("udp offload data", offload->total_len - sizeof(struct rte_udp_hdr), 0);
-    if (offload->data == NULL){
-        PS_PKTMBUF_FREE(udp_mbuf);
-        rte_free(offload);
+    // offload->data = rte_malloc("udp offload data", offload->total_len - sizeof(struct rte_udp_hdr), 0);
+    // if (offload->data == NULL){
+    //     PS_PKTMBUF_FREE(udp_mbuf);
+    //     rte_mempool_put(udp_offload_pool, offload);
+    //     return -1;
+    // }
+
+
+    if (rte_mempool_get(udp_data_pool, (void **)&offload->data) < 0) {
+        printf("ps_udp_process mempool malloc offlad data error\n");
+        rte_mempool_put(udp_offload_pool, offload);
         return -1;
     }
 
@@ -114,6 +130,13 @@ int ps_udp_process(void* arg){
 
     // push into recv_buffer
     int ret = rte_ring_mp_enqueue(local_host->recv_buffer, offload);
+    if (ret != 0){
+        printf("error in ps_usp_process:%d\n", rte_ring_count(local_host->recv_buffer));
+        rte_mempool_put(udp_data_pool, offload->data);
+        rte_mempool_put(udp_offload_pool, offload);
+        PS_PKTMBUF_FREE(udp_mbuf);
+        return ret; 
+    }
 
     t_ps_tcp_table* table = ps_get_tcp_table_instance();
     struct eventpoll* ep = table->epoll_set->head;
@@ -123,9 +146,15 @@ int ps_udp_process(void* arg){
         epoll_event_cb(ep, local_host->fd, EPOLLIN);
     }
 
-    pthread_mutex_lock(&local_host->mutex);
-    pthread_cond_signal(&local_host->cond);
-    pthread_mutex_unlock(&local_host->mutex);
+    if (!local_host->non_block) {
+        pthread_mutex_lock(&local_host->mutex);
+        pthread_cond_signal(&local_host->cond);
+        pthread_mutex_unlock(&local_host->mutex);
+    }
+
+    // pthread_mutex_lock(&local_host->mutex);
+    // pthread_cond_signal(&local_host->cond);
+    // pthread_mutex_unlock(&local_host->mutex);
 
     PS_PKTMBUF_FREE(udp_mbuf);
 
@@ -154,7 +183,12 @@ int ps_udp_out(struct rte_mempool* mbuf_pool){
                 offload->sip, offload->sport, host->local_mac, offload->dip, offload->dport, dstmac);
         
             t_ps_inout_ringbuffer* ring = ps_get_inout_ringbuffer();
-            rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&udp_buf, 1, NULL);
+            int ret = rte_ring_mp_enqueue_burst(ring->out_ring, (void**)&udp_buf, 1, NULL);
+            if (ret == 0){
+                printf("error i udp_out:%d\n", rte_ring_count(ring->out_ring));
+            }
+            // rte_free(offload->data);
+            // rte_free(offload);
         }
     }
 

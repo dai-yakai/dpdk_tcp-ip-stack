@@ -690,6 +690,7 @@ ssize_t recvmsg(int fd, struct msghdr *msg, int flags){
 }
 
 ssize_t write(int fd, const void *buf, size_t count){
+    // printf("write\n");
     pthread_once(&hook_once, ps_hook_init_once);
     if (stack_initializing || in_ustack_internal) {
         return libc_write(fd, buf, count);
@@ -703,33 +704,104 @@ ssize_t write(int fd, const void *buf, size_t count){
     return ps_send(fd, buf, count, 0);
 }
 
-ssize_t writev(int fd, const struct iovec *iov, int iovcnt){
+ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
+{
     pthread_once(&hook_once, ps_hook_init_once);
 
-    if (stack_initializing || in_ustack_internal) {
+    if (stack_initializing || in_ustack_internal ||
+        !ps_is_ustack_fd(fd)) {
         return libc_writev(fd, iov, iovcnt);
     }
 
-    if (!ps_is_ustack_fd(fd)) {
-        return libc_writev(fd, iov, iovcnt);
-    }
-
-    if (iov == NULL || iovcnt < 0) {
+    if (iovcnt < 0 || (iovcnt > 0 && iov == NULL)) {
         errno = EINVAL;
         return -1;
     }
 
+#ifdef IOV_MAX
+    if (iovcnt > IOV_MAX) {
+        errno = EINVAL;
+        return -1;
+    }
+#endif
+
+    if (iovcnt == 0) {
+        return 0;
+    }
+
+    size_t length = 0;
+    int nonempty = 0;
+    const void *single_buffer = NULL;
+
+    for (int i = 0; i < iovcnt; i++) {
+        size_t n = iov[i].iov_len;
+
+        if (n == 0) {
+            continue;
+        }
+
+        if (n > (size_t)SSIZE_MAX - length) {
+            errno = EINVAL;
+            return -1;
+        }
+
+        if (iov[i].iov_base == NULL) {
+            errno = EFAULT;
+            return -1;
+        }
+
+        length += n;
+        nonempty++;
+        single_buffer = iov[i].iov_base;
+    }
+
+    if (nonempty == 0) {
+        return 0;
+    }
+
     int inner_fd = ps_to_inner_fd(fd);
+
+    if (nonempty == 1) {
+        return ps_send(inner_fd, single_buffer, length, 0);
+    }
+
+    /* 小响应：按原顺序合并，再调用一次 ps_send */
+    enum { MERGE_LIMIT = 2048 };
+
+    if (length <= MERGE_LIMIT) {
+        unsigned char merged[MERGE_LIMIT];
+        size_t offset = 0;
+
+        for (int i = 0; i < iovcnt; i++) {
+            if (iov[i].iov_len == 0) {
+                continue;
+            }
+
+            memcpy(merged + offset,
+                   iov[i].iov_base,
+                   iov[i].iov_len);
+
+            offset += iov[i].iov_len;
+        }
+
+        return ps_send(inner_fd, merged, length, 0);
+    }
+
+    /* 大响应：保持原来的逐项发送路径 */
     ssize_t total = 0;
 
     for (int i = 0; i < iovcnt; i++) {
-        if (iov[i].iov_len == 0) continue;
+        if (iov[i].iov_len == 0) {
+            continue;
+        }
 
-        ssize_t n = ps_send(inner_fd, iov[i].iov_base, iov[i].iov_len, 0);
+        ssize_t n = ps_send(inner_fd,
+                            iov[i].iov_base,
+                            iov[i].iov_len,
+                            0);
 
         if (n < 0) {
-            if (total > 0) return total;
-            return -1;
+            return total > 0 ? total : -1;
         }
 
         total += n;
@@ -741,6 +813,45 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt){
 
     return total;
 }
+
+
+// ssize_t writev(int fd, const struct iovec *iov, int iovcnt){
+//     pthread_once(&hook_once, ps_hook_init_once);
+//     if (stack_initializing || in_ustack_internal) {
+//         return libc_writev(fd, iov, iovcnt);
+//     }
+
+//     if (!ps_is_ustack_fd(fd)) {
+//         return libc_writev(fd, iov, iovcnt);
+//     }
+
+//     if (iov == NULL || iovcnt < 0) {
+//         errno = EINVAL;
+//         return -1;
+//     }
+
+//     int inner_fd = ps_to_inner_fd(fd);
+//     ssize_t total = 0;
+
+//     for (int i = 0; i < iovcnt; i++) {
+//         if (iov[i].iov_len == 0) continue;
+
+//         ssize_t n = ps_send(inner_fd, iov[i].iov_base, iov[i].iov_len, 0);
+
+//         if (n < 0) {
+//             if (total > 0) return total;
+//             return -1;
+//         }
+
+//         total += n;
+
+//         if ((size_t)n < iov[i].iov_len) {
+//             break;
+//         }
+//     }
+
+//     return total;
+// }
 
 ssize_t readv(int fd, const struct iovec *iov, int iovcnt){
     pthread_once(&hook_once, ps_hook_init_once);

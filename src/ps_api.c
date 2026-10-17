@@ -205,7 +205,7 @@ int ps_socket(int domain, int type, int protocal){
         host->fd = fd;
         host->protocal = IPPROTO_UDP;
 
-        host->recv_buffer = rte_ring_create("recv buffer", BUFFER_SIZE, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
+        host->recv_buffer = rte_ring_create("recv buffer", 16777216, rte_socket_id(), RING_F_SP_ENQ | RING_F_SC_DEQ);
         if (host->recv_buffer == NULL){
             rte_free(host);
             return -1;
@@ -561,6 +561,10 @@ ssize_t ps_send(int fd, const void* buf, size_t len, int flags){
     return length;
 }
 
+
+extern struct rte_mempool* udp_offload_pool;
+extern struct rte_mempool* udp_data_pool;
+
 ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags, 
                     struct sockaddr* src_addr, socklen_t* addr_len ){
        
@@ -585,6 +589,12 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
     }
     pthread_mutex_unlock(&host->mutex);
 
+    if (rte_ring_count(host->recv_buffer) > 0) {
+        t_ps_tcp_table *table = ps_get_tcp_table_instance();
+        for (struct eventpoll *ep = table->epoll_set->head; ep; ep = ep->next)
+            epoll_event_cb(ep, host->fd, EPOLLIN);
+    }
+
     struct sockaddr_in* saddr = (struct sockaddr_in*)src_addr;
     saddr->sin_family = AF_INET;
     saddr->sin_port = offload->sport;
@@ -600,7 +610,7 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
         ptr = rte_malloc("unsigned char", data_len - len, 0);
         memcpy(ptr, offload->data + len, data_len - len);
         offload->total_len -= len;
-        rte_free(offload->data);
+        rte_mempool_put(udp_data_pool, offload->data);
         offload->data = ptr;
         printf("[recvfrom]data: %s\n", offload->data);
 
@@ -609,8 +619,8 @@ ssize_t ps_recvfrom(int sockfd, void* buf, size_t len, int flags,
         return len;
     }else{
         rte_memcpy(buf, offload->data, data_len);
-        rte_free(offload->data);
-        rte_free(offload);
+        rte_mempool_put(udp_data_pool, offload->data);
+        rte_mempool_put(udp_offload_pool, offload);
 
         return data_len;
     }
@@ -657,7 +667,10 @@ ssize_t ps_sendto(int sockfd, const void* buf, size_t len, int flags,
     }
     rte_memcpy(offload->data, buf, len);
 
-    rte_ring_mp_enqueue(host->send_buffer, offload);
+    int ret = rte_ring_mp_enqueue(host->send_buffer, offload);
+    if (ret != 0){
+        printf("error:%d\n", ret);
+    }
 
     return len;
 }
